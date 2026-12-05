@@ -1,0 +1,33 @@
+[package]
+name = "rachis-http"
+description = "Standard middleware stack and request helpers for Rust web backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-http"
+readme = "README.md"
+keywords = ["axum", "middleware", "tower", "http"]
+categories = ["web-programming::http-server"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rachis-api = { workspace = true }
+thiserror = { workspace = true }
+axum = { workspace = true, optional = true, features = ["json", "tokio"] }
+tower-http = { workspace = true, optional = true, features = ["trace", "timeout", "limit", "cors", "request-id", "set-header"] }
+tracing = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tower = { workspace = true, features = ["util"] }
+serde_json = { workspace = true }
+
+[features]
+default = ["axum"]
+axum = ["dep:axum", "dep:tower-http", "dep:tracing", "rachis-api/axum"]

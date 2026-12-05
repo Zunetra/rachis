@@ -1,0 +1,39 @@
+[package]
+name = "rachis-providers"
+description = "Email, SMS, payment and storage provider traits for Rust web backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-providers"
+readme = "README.md"
+keywords = ["email", "sms", "payments", "storage", "providers"]
+categories = ["web-programming"]
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+aws-sdk-s3 = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[features]
+default = []
+mailtrap = ["dep:reqwest", "dep:serde_json", "dep:uuid"]
+termii = ["dep:reqwest", "dep:serde", "dep:serde_json"]
+paystack = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:hmac", "dep:sha2"]
+r2 = ["dep:aws-sdk-s3"]

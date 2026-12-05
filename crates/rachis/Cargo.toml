@@ -1,0 +1,56 @@
+[package]
+name = "rachis"
+description = "The shared backbone for Rust web backends: errors, responses, middleware, crypto, rate limiting and providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis"
+readme = "README.md"
+keywords = ["axum", "backend", "api", "middleware", "conventions"]
+categories = ["web-programming::http-server"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rachis-api = { workspace = true, optional = true }
+rachis-http = { workspace = true, optional = true }
+rachis-crypto = { workspace = true, optional = true }
+rachis-ratelimit = { workspace = true, optional = true }
+rachis-providers = { workspace = true, optional = true }
+
+[features]
+default = ["api", "http", "axum"]
+api = ["dep:rachis-api"]
+http = ["dep:rachis-http", "api"]
+crypto = ["dep:rachis-crypto"]
+ratelimit = ["dep:rachis-ratelimit"]
+providers = ["dep:rachis-providers"]
+full = ["api", "http", "crypto", "ratelimit", "providers", "axum"]
+
+# The framework adapter for api and http. On by default; turn it off for the framework-free core.
+axum = ["rachis-api?/axum", "rachis-http?/axum"]
+
+# Pass-through features.
+sqlx = ["api", "rachis-api/sqlx"]
+argon2 = ["api", "rachis-api/argon2"]
+jwt = ["api", "rachis-api/jwt"]
+openapi = ["api", "rachis-api/openapi"]
+redis = ["ratelimit", "rachis-ratelimit/redis"]
+mailtrap = ["providers", "rachis-providers/mailtrap"]
+termii = ["providers", "rachis-providers/termii"]
+paystack = ["providers", "rachis-providers/paystack"]
+r2 = ["providers", "rachis-providers/r2"]
+
+[dev-dependencies]
+axum = { workspace = true, features = ["json", "tokio", "http1"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
+serde = { workspace = true }
+
+[[example]]
+name = "quickstart"
+required-features = ["full"]

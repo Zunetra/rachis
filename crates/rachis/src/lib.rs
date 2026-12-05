@@ -1,0 +1,26 @@
+//! The shared backbone for Rust web backends.
+//!
+//! Re-exports the rachis crates behind features. `api` and `http` are on by default.
+//!
+//! | Feature | Module | Crate |
+//! | --- | --- | --- |
+//! | `api` | [`api`] | `rachis-api` |
+//! | `http` | [`http`] | `rachis-http` |
+//! | `crypto` | [`crypto`] | `rachis-crypto` |
+//! | `ratelimit` | [`ratelimit`] | `rachis-ratelimit` |
+//! | `providers` | [`providers`] | `rachis-providers` |
+//!
+//! `axum` (default) adds the axum adapter to `api` and `http`; without it you get the
+//! framework-free core. `full` turns on all five modules and `axum`. Each crate's own features are passed through under the same
+//! name: `sqlx`, `argon2`, `jwt`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack` and `r2`.
+
+#[cfg(feature = "api")]
+pub use rachis_api as api;
+#[cfg(feature = "crypto")]
+pub use rachis_crypto as crypto;
+#[cfg(feature = "http")]
+pub use rachis_http as http;
+#[cfg(feature = "providers")]
+pub use rachis_providers as providers;
+#[cfg(feature = "ratelimit")]
+pub use rachis_ratelimit as ratelimit;

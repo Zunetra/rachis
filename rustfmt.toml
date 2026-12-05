@@ -1,0 +1,3 @@
+# Matches Klassivox, so code moves between them without reformatting.
+max_width = 120
+use_small_heuristics = "Max"

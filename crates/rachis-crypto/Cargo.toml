@@ -1,0 +1,32 @@
+[package]
+name = "rachis-crypto"
+description = "Hashing, constant-time comparison and opaque token helpers for Rust web backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-crypto"
+readme = "README.md"
+keywords = ["argon2", "hashing", "token", "crypto"]
+categories = ["cryptography"]
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2 = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
+rachis-api = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+default = ["api"]
+api = ["dep:rachis-api"]

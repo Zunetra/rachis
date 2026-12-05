@@ -1,0 +1,39 @@
+[package]
+name = "rachis-api"
+description = "Shared HTTP error and response envelope shapes for Rust web backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-api"
+readme = "README.md"
+keywords = ["axum", "api", "error", "response", "http"]
+categories = ["web-programming::http-server"]
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { workspace = true, optional = true, features = ["json"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true, optional = true }
+argon2 = { workspace = true, optional = true }
+jsonwebtoken = { workspace = true, optional = true }
+utoipa = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[features]
+default = ["axum"]
+axum = ["dep:axum"]
+sqlx = ["dep:sqlx"]
+argon2 = ["dep:argon2"]
+jwt = ["dep:jsonwebtoken"]
+openapi = ["dep:utoipa"]

@@ -1,0 +1,226 @@
+<h1 align="center">rachis</h1>
+
+<h3 align="center">The shared backbone for Rust web backends.</h3>
+
+<p align="center">
+  Error shape · Response envelope · Middleware · Crypto helpers · Rate limiting · Providers<br/>
+  <b>A Cargo workspace of small crates that keep every backend's conventions in one place.</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Zunetra/rachis/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Zunetra/rachis/actions/workflows/ci.yml/badge.svg"/></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"/></a>
+  <img alt="MSRV 1.88" src="https://img.shields.io/badge/rustc-1.88%2B-orange.svg"/>
+  <img alt="Edition 2024" src="https://img.shields.io/badge/edition-2024-dea584.svg"/>
+</p>
+
+---
+
+## 🌾 What rachis is
+
+A rachis is the spine of a grain head, the axis every grain hangs from. This repository plays that role for Rust web backends: the conventions every service shares (one error shape, one response envelope, the same middleware, hashing, rate limiting and provider adapters) live here once, instead of being copied into each project and drifting.
+
+It started inside Zunetra, where the drift was already real. Klassivox answers errors with `{ message, success, code?, data? }` while Amanu answers with `{ error }`, so a client written for one cannot read the other.
+
+**Status: 0.1.0, unreleased.** Every crate below is implemented and tested. No git tag exists yet, and Klassivox and Amanu have not moved onto it.
+
+## 🔌 Framework support
+
+| Framework | Status |
+| --- | --- |
+| axum | Supported, through the default `axum` feature |
+| actix-web | Planned, as an `actix` feature built on the same core |
+
+The core of `rachis-api` and `rachis-http` has no framework dependency, so actix-web support means adding a second adapter (`ResponseError` and `Responder` impls, an actix middleware set, `FromRequest` extractors) rather than rewriting anything. The aim is the same wire shapes and the same tests passing under both frameworks.
+
+## 📦 Crates
+
+| Crate | What it gives you |
+| --- | --- |
+| `rachis` | Umbrella: re-exports the rest behind features (`api` and `http` by default, `full` for all) |
+| `rachis-api` | `ApiError` (every 4xx and 5xx), `ApiResponse` and `ApiEnvelope` (every 2xx), `ApiRedirect` (every 3xx) |
+| `rachis-http` | `apply` middleware stack, `ClientIp`, `ClientType`, `user_agent`, `cookies` |
+| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes |
+| `rachis-ratelimit` | `RateLimiter` trait, `MemoryRateLimiter`, `RedisRateLimiter`, `enforce` |
+| `rachis-providers` | Email, SMS, payment and storage traits, `Log*` dev providers, Mailtrap, Termii, Paystack, R2 |
+
+## ✨ Features by concern
+
+**Responses**
+- One error shape for every 4xx and 5xx: `{ message, success: false, code?, data?, fields? }`.
+- One success shape for every 2xx: `{ message, data, success: true }`. 204 and 205 have no body.
+- 3xx redirects with `Location`, and 304 with no `Location`.
+- 500s never leak: the detail goes to the logs, the client sees `Something went wrong.`
+- 1xx is not covered because hyper sends `100 Continue` and `101 Switching Protocols` itself.
+
+**Security**
+- `ApiError::invalid_credentials()`: one 401 for an unknown account and a wrong password alike.
+- `burn_verification_time`: an unknown account costs one Argon2 verification, so timing reveals nothing.
+- `no-store`, `nosniff` and `X-Frame-Options: DENY` on every response.
+- Cookies are always `HttpOnly`, and values that would inject attributes are refused.
+- `X-Forwarded-For` is ignored unless `ProxyTrust` is on.
+
+**Framework errors in the same shape**
+- Unknown route, wrong method, timeout, oversized body and extractor rejections come back as JSON with codes `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED`, `REQUEST_TIMEOUT`, `PAYLOAD_TOO_LARGE`, `BAD_REQUEST`, `UNSUPPORTED_MEDIA_TYPE` or `INVALID_BODY`.
+
+**Operations**
+- Request ids on every response and in every tracing span.
+- Rate limits shared across instances through Redis, failing open when Redis is down.
+- `Log*` providers so every flow runs locally with no external service.
+
+## 🗂️ Project structure
+
+```
+rachis/
+  Cargo.toml                  workspace manifest: package fields, lints, dependency versions
+  rustfmt.toml                120 columns, matching Klassivox
+  crates/
+    rachis/                   umbrella crate
+      examples/quickstart.rs  a small service using every crate
+    rachis-api/
+      src/error.rs            ApiError, ErrorBody, conversions
+      src/success.rs          ApiEnvelope, ApiResponse
+      src/redirect.rs         ApiRedirect
+      src/codes.rs            the stable codes rachis itself sets
+    rachis-http/
+      src/layers.rs           apply, HttpConfig, CorsConfig, error body rewrite
+      src/client.rs           ClientIp, ProxyTrust, ClientType, user_agent
+      src/cookies.rs          set_cookie, clear_cookie, read_cookie
+    rachis-crypto/            secret.rs, token.rs, random.rs
+    rachis-ratelimit/         one file: trait, memory and Redis backends, enforce
+    rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs
+  .github/workflows/ci.yml    fmt, clippy and tests on every push and pull request
+```
+
+## ✅ Prerequisites
+
+- Rust 1.88 or newer
+
+## 🚀 Quick start
+
+```sh
+git clone git@github.com:Zunetra/rachis.git
+cd rachis
+cargo test --workspace --all-features
+cargo run -p rachis --example quickstart --features full
+```
+
+In another terminal:
+
+```sh
+curl -i localhost:3000/login -H 'content-type: application/json' -d '{"email":"a@b.c","password":"x"}'
+# HTTP/1.1 401 Unauthorized
+# {"message":"Incorrect login details.","success":false,"code":"INVALID_CREDENTIALS"}
+
+curl localhost:3000/nope
+# {"message":"Not Found.","success":false,"code":"ROUTE_NOT_FOUND"}
+
+curl -i -X POST localhost:3000/invites
+# HTTP/1.1 201 Created
+# location: /invites/1
+# {"message":"Invite sent.","data":"<sha-256 of the token>","success":true}
+```
+
+## 🧭 Using rachis from another project
+
+Until the API settles, depend on a git tag rather than crates.io. No tag exists yet; `v0.1.0` is the first planned.
+
+```toml
+[dependencies]
+rachis = { git = "https://github.com/Zunetra/rachis", tag = "v0.1.0", features = ["full", "sqlx", "redis"] }
+```
+
+Handlers return `ApiError` for every failure and an `ApiResponse` or `ApiEnvelope` on success:
+
+```rust
+use rachis::api::{ApiError, ApiResponse};
+
+async fn create_student() -> Result<ApiResponse<Student>, ApiError> {
+    let student = insert_student().await?; // sqlx::Error becomes a 500 with the `sqlx` feature
+    let location = format!("/students/{}", student.id);
+    return Ok(ApiResponse::created("Student created.", student).location(location));
+}
+```
+
+Wrap the router once:
+
+```rust
+let app = rachis::http::apply(routes, &HttpConfig {
+    max_body_bytes: 10 * 1024 * 1024,
+    request_timeout: Duration::from_secs(30),
+    cors: Some(CorsConfig {
+        allowed_origins: vec!["https://app.example.com".into()],
+        extra_allowed_headers: vec!["x-step-up-token".into()], // plain strings; invalid names are skipped
+    }),
+});
+```
+
+`ClientIp` reads `ProxyTrust` from your state, so add `impl FromRef<AppState> for ProxyTrust`. See [`crates/rachis/examples/quickstart.rs`](crates/rachis/examples/quickstart.rs) for the whole wiring.
+
+## ⚙️ Feature reference
+
+| Feature (on `rachis`) | Effect |
+| --- | --- |
+| `api` (default) | `rachis::api` |
+| `http` (default) | `rachis::http`; implies `api` |
+| `crypto` | `rachis::crypto` |
+| `ratelimit` | `rachis::ratelimit` |
+| `providers` | `rachis::providers` |
+| `axum` (default) | the axum adapter for `api` and `http`: `IntoResponse`, `apply`, extractors, `HeaderMap` cookie helpers |
+| `full` | all five modules plus `axum` |
+| `sqlx`, `argon2`, `jwt` | `From` conversions into `ApiError` |
+| `openapi` | `utoipa::ToSchema` on `ErrorBody` and `ApiEnvelope` |
+| `redis` | `RedisRateLimiter` |
+| `mailtrap`, `termii`, `paystack`, `r2` | the matching concrete provider |
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    api[rachis-api]
+    http[rachis-http] --> api
+    crypto[rachis-crypto] -. feature api .-> api
+    ratelimit[rachis-ratelimit] -. feature api .-> api
+    providers[rachis-providers]
+    umbrella[rachis] --> api & http & crypto & ratelimit & providers
+```
+
+`rachis-api` depends on no other rachis crate. Each other crate converts its own error into `ApiError`, because Rust's orphan rule would stop an app from writing that conversion once both types live outside it. For any other error, use `.map_err(ApiError::internal)`.
+
+**Core and adapters.** `rachis-api` and `rachis-http` have no framework dependency in their core. `ApiError::render()`, `ApiResponse::render()` and `ApiRedirect::render()` reduce a response to a `u16` status, string headers and JSON body bytes; `ClientIp::resolve`, `ClientType::from_header`, `cookies::build_set_cookie` and `cookies::find_cookie` work on plain values. The `axum` feature is a thin adapter that only translates those results, so another framework means another adapter, not a rewrite. Build with `--no-default-features` and neither crate pulls in axum or tower-http.
+
+Core and adapter APIs differ in three places:
+
+| Core | With `axum` |
+| --- | --- |
+| `ApiError::status_code() -> u16`, `ApiError::from_status_code(u16, ..)` | also `status() -> StatusCode`, `from_status(StatusCode, ..)` |
+| `.header(name, value)` on `ApiResponse` and `ApiRedirect` takes strings; an invalid name or value becomes a 500 when sent | same |
+| `CorsConfig::extra_allowed_headers: Vec<String>` | same |
+
+The middleware order, outermost first: request id, tracing span, CORS, error body rewrite, timeout, body limits, security headers.
+
+## 🛠️ Planned
+
+- Tag `v0.1.0` and move Amanu, then Klassivox, onto it.
+- An actix-web adapter alongside axum, built on the same core.
+- `JwtKeys`, once a second app needs JWTs.
+
+## 🧩 Conventions
+
+- No crate depends on an application's `AppState`. Each takes its own small config struct.
+- Heavy or optional dependencies sit behind feature flags, so a crate pulls only what a project uses.
+- Explicit `return` is the house style; clippy's `needless_return` lint is allowed crate-wide.
+- Section dividers in source use `// === Name`.
+
+## 🩺 Troubleshooting
+
+**`fatal: mismatched algorithms: client sha1; server sha256`**: the remote was created with SHA-256 object format. Recreate it with the default SHA-1. Cargo git dependencies need a SHA-1 repository.
+
+## 🤝 Contributing
+
+- Run `cargo fmt --all`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` before opening a pull request. CI runs the same three.
+- Commits use conventional prefixes (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`) on a single line.
+
+## 📄 License
+
+[MIT](./LICENSE)

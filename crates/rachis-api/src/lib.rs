@@ -1,0 +1,24 @@
+//! Shared HTTP error and response envelope shapes for Rust web backends.
+//!
+//! - [`ApiError`]: every 4xx and 5xx, rendered as `{ message, success: false, code?, data?, fields? }`.
+//! - [`ApiResponse`] and [`ApiEnvelope`]: every 2xx, rendered as `{ message, data, success: true }`.
+//! - [`ApiRedirect`]: every 3xx, with no body.
+//!
+//! 1xx is not covered: hyper sends `100 Continue` and `101 Switching Protocols` itself.
+//!
+//! The core has no framework dependency: each type's `render` method reduces it to a
+//! status code, headers and body. Framework adapters only translate that result.
+//! The `axum` feature (on by default) adds `IntoResponse` for every type.
+
+#[cfg(feature = "axum")]
+pub mod axum;
+pub mod codes;
+mod error;
+mod redirect;
+mod success;
+
+pub use error::{
+    ApiError, ErrorBody, INTERNAL_ERROR_MESSAGE, INVALID_CREDENTIALS_MESSAGE, RATE_LIMITED_MESSAGE, RenderedError,
+};
+pub use redirect::ApiRedirect;
+pub use success::{ApiEnvelope, ApiResponse, RenderedResponse};

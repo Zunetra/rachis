@@ -1,0 +1,20 @@
+//! Email, SMS, payment and storage provider traits for Rust web backends.
+//!
+//! Providers are adapters, never core: handlers depend on a trait, and the app picks the
+//! implementation at startup. Every trait has a `Log*` implementation that logs instead of
+//! calling out, so flows work end to end with no external service.
+//!
+//! The `Log*` providers write OTP codes and message bodies to the logs. Refuse them in
+//! production when building app state; that check is app policy, so it lives in the app.
+//!
+//! Concrete providers sit behind features: `mailtrap`, `termii`, `paystack` and `r2`.
+
+pub mod email;
+pub mod payment;
+pub mod sms;
+pub mod storage;
+
+pub use email::{EmailError, EmailProvider, LogEmailProvider};
+pub use payment::{LogPaymentProvider, PaymentError, PaymentInit, PaymentProvider};
+pub use sms::{LogNotificationProvider, NotificationError, NotificationProvider};
+pub use storage::{ContentDisposition, LogStorageProvider, StorageError, StorageProvider};

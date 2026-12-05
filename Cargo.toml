@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Zunetra"]
+repository = "https://github.com/Zunetra/rachis"
+homepage = "https://github.com/Zunetra/rachis"
+# Highest rust-version among the dependencies (utoipa 6, time via aws-sdk-s3).
+rust-version = "1.88"
+
+# Every crate opts in with `[lints] workspace = true`.
+[workspace.lints.rust]
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+# Explicit returns are a project convention.
+needless_return = "allow"
+
+# Every crate pulls versions from here. Internal crates carry a version as
+# well as a path because crates.io rejects path-only dependencies.
+[workspace.dependencies]
+rachis = { path = "crates/rachis", version = "0.1.0" }
+# No default features, so the core never pulls axum in by accident.
+rachis-api = { path = "crates/rachis-api", version = "0.1.0", default-features = false }
+rachis-http = { path = "crates/rachis-http", version = "0.1.0", default-features = false }
+rachis-crypto = { path = "crates/rachis-crypto", version = "0.1.0" }
+rachis-ratelimit = { path = "crates/rachis-ratelimit", version = "0.1.0" }
+rachis-providers = { path = "crates/rachis-providers", version = "0.1.0" }
+
+# Pinned to the versions Klassivox already resolves, so adopting rachis adds no duplicates.
+axum = { version = "0.8", default-features = false }
+tower = "0.5"
+tower-http = "0.6"
+tokio = "1"
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+async-trait = "0.1"
+sqlx = { version = "0.8", default-features = false }
+argon2 = "0.5"
+jsonwebtoken = "9"
+utoipa = "6"
+redis = { version = "0.27", default-features = false }
+rand = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v7"] }
+aws-sdk-s3 = "1"
+http-body-util = "0.1"

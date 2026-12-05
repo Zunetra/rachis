@@ -1,0 +1,33 @@
+[package]
+name = "rachis-ratelimit"
+description = "Rate limiting for Rust web services, with in-memory and Redis backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-ratelimit"
+readme = "README.md"
+keywords = ["rate-limit", "redis", "throttle", "axum"]
+categories = ["web-programming::http-server"]
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+redis = { workspace = true, optional = true, features = ["tokio-comp", "connection-manager"] }
+rachis-api = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+async-trait = { workspace = true }
+
+[features]
+default = ["api"]
+api = ["dep:rachis-api"]
+redis = ["dep:redis"]
