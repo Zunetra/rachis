@@ -9,29 +9,65 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-05
+
+Release notes: [docs/releases/release-notes-v0.1.0.md](docs/releases/release-notes-v0.1.0.md)
+
+The first release of rachis: one set of conventions for Rust web backends,
+so every service answers with the same error shape, the same success
+envelope and the same security defaults instead of each project drifting on
+its own.
+
+### Highlights
+
+- **One error shape for every 4xx and 5xx.** `ApiError` has a variant per
+  status and always renders `{ message, success: false, code?, data?, fields? }`.
+  A 500 logs its cause and only ever tells the client `Something went wrong.`
+- **One success shape for every 2xx.** `ApiResponse` renders
+  `{ message, data, success: true }` with the right status, `Location` on a
+  201, and no body on 204 and 205. `ApiRedirect` covers every 3xx.
+- **Login failures that reveal nothing.** `ApiError::invalid_credentials()` is
+  the same 401 for an unknown account and a wrong password, and
+  `burn_verification_time` makes both take the same time.
+- **Framework errors in the same shape.** Unknown routes, wrong methods,
+  timeouts, oversized bodies and extractor rejections come back as JSON with
+  stable codes instead of plain text.
+- **No framework lock-in.** The core of `rachis-api` and `rachis-http` has no
+  web framework dependency. axum support is the default `axum` feature;
+  actix-web is planned as a second adapter on the same core.
 
 ### Added
 
-- `rachis-api`: `ApiError` with one variant per 4xx and 5xx status, rendered as
-  `{ message, success: false, code?, data?, fields? }`; `ApiResponse` and
-  `ApiEnvelope` for every 2xx; `ApiRedirect` for every 3xx;
-  `ApiError::invalid_credentials()` and `ApiError::validation()`. Features
-  `sqlx`, `argon2` and `jwt` add `From` conversions, and `openapi` derives
-  `utoipa::ToSchema`.
-- `rachis-http`: `apply` middleware stack (request id, tracing, CORS, timeout,
-  body limits, security headers, JSON bodies for framework errors),
-  `ClientIp` with `ProxyTrust`, `ClientType`, `user_agent` and cookie helpers.
-- `rachis-crypto`: Argon2 `hash_secret` and `verify_secret`,
-  `burn_verification_time`, opaque tokens with `hash_token`, `secure_eq`,
-  and generated codes.
+- `rachis-api`: `ApiError` with one variant per 4xx and 5xx status;
+  `ApiResponse` and `ApiEnvelope` for every 2xx; `ApiRedirect` for every 3xx;
+  `ApiError::invalid_credentials()` and `ApiError::validation()` with
+  per-field messages. Features `sqlx`, `argon2` and `jwt` add `From`
+  conversions, and `openapi` derives `utoipa::ToSchema`.
+- `rachis-http`: the `apply` middleware stack (request id, tracing span, CORS,
+  timeout, body limits, `no-store`, `nosniff`, `X-Frame-Options: DENY`),
+  `ClientIp` with `ProxyTrust`, `ClientType`, `user_agent`, and `HttpOnly`
+  cookie helpers that refuse attribute injection.
+- `rachis-crypto`: Argon2 `hash_secret` and `verify_secret` on the blocking
+  pool, `burn_verification_time`, `opaque_token` with `hash_token` and
+  `token_prefix`, `secure_eq`, `numeric_code`, `random_hex`,
+  `random_from_alphabet` and `generate_temp_password`.
 - `rachis-ratelimit`: the `RateLimiter` trait, `MemoryRateLimiter`,
-  `RedisRateLimiter` behind `redis`, and `enforce`, which fails open.
+  `RedisRateLimiter` behind `redis`, and `enforce`, which fails open when the
+  backend is down.
 - `rachis-providers`: email, SMS, payment and storage traits with `Log*`
-  development providers, and Mailtrap, Termii, Paystack and R2 behind features.
-- `rachis`: umbrella crate re-exporting the others behind features.
-- A framework-free core in `rachis-api` and `rachis-http`, with axum support
-  behind the default `axum` feature.
+  development providers, and Mailtrap, Termii, Paystack and Cloudflare R2
+  behind features.
+- `rachis`: an umbrella crate re-exporting the others behind features, with
+  `full` for everything.
+
+### Install
+
+```toml
+[dependencies]
+rachis = { version = "0.1", features = ["full"] }
+```
+
+Minimum supported Rust version: 1.88.
 
 [Unreleased]: https://github.com/Zunetra/rachis/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Zunetra/rachis/releases/tag/v0.1.0
