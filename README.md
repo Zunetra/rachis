@@ -22,7 +22,7 @@ A rachis is the spine of a grain head, the axis every grain hangs from. This rep
 
 It started inside Zunetra, where the drift was already real. Klassivox answers errors with `{ message, success, code?, data? }` while Amanu answers with `{ error }`, so a client written for one cannot read the other.
 
-**Status: 0.1.0, unreleased.** Every crate below is implemented and tested. No git tag exists yet, and Klassivox and Amanu have not moved onto it.
+**Status: 0.1.0, published** to crates.io, with the `v0.1.0` tag and GitHub release. Every crate below is implemented and tested. Klassivox and Amanu have not moved onto it yet.
 
 ## 🔌 Framework support
 
@@ -83,9 +83,11 @@ rachis/
       src/redirect.rs         ApiRedirect
       src/codes.rs            the stable codes rachis itself sets
     rachis-http/
-      src/layers.rs           apply, HttpConfig, CorsConfig, error body rewrite
-      src/client.rs           ClientIp, ProxyTrust, ClientType, user_agent
+      src/axum.rs             apply, user_agent (the axum adapter)
+      src/config.rs           HttpConfig, CorsConfig
+      src/client.rs           ClientIp, ProxyTrust, ClientType, truncate_user_agent
       src/cookies.rs          set_cookie, clear_cookie, read_cookie
+      src/errors.rs           body rewrite for framework errors
     rachis-crypto/            secret.rs, token.rs, random.rs
     rachis-ratelimit/         one file: trait, memory and Redis backends, enforce
     rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs
@@ -123,11 +125,11 @@ curl -i -X POST localhost:3000/invites
 
 ## 🧭 Using rachis from another project
 
-Until the API settles, depend on a git tag rather than crates.io. No tag exists yet; `v0.1.0` is the first planned.
+Add the umbrella crate from crates.io, with the features you use:
 
 ```toml
 [dependencies]
-rachis = { git = "https://github.com/Zunetra/rachis", tag = "v0.1.0", features = ["full", "sqlx", "redis"] }
+rachis = { version = "0.1", features = ["full", "sqlx", "redis"] }
 ```
 
 Handlers return `ApiError` for every failure and an `ApiResponse` or `ApiEnvelope` on success:
@@ -201,7 +203,7 @@ The middleware order, outermost first: request id, tracing span, CORS, error bod
 
 ## 🛠️ Planned
 
-- Tag `v0.1.0` and move Amanu, then Klassivox, onto it.
+- Move Amanu, then Klassivox, onto v0.1.0.
 - An actix-web adapter alongside axum, built on the same core.
 - `JwtKeys`, once a second app needs JWTs.
 

@@ -1,0 +1,110 @@
+# Publishes every rachis crate to crates.io when a version tag is pushed, then
+# creates the GitHub release from that version's CHANGELOG.md section.
+#
+# Uses crates.io trusted publishing: GitHub's OIDC identity is exchanged for a
+# short-lived token, so no registry secret is stored. Each crate must list this
+# repository, this workflow (release.yml) and the `release` environment under
+# its crates.io Trusted Publishing settings.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Dependencies first: crates.io rejects a crate whose rachis dependency is not published yet.
+  CRATES: rachis-api rachis-http rachis-crypto rachis-ratelimit rachis-providers rachis
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Tag matches the workspace version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rachis") | .version')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match workspace version $version" >&2
+            exit 1
+          fi
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --workspace --all-features
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      # Versions already on crates.io are skipped, so a manual first release or a
+      # half-finished run can be re-run safely.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for crate in $CRATES; do
+            status="$(curl -s -o /dev/null -w '%{http_code}' -A 'rachis-release (github.com/Zunetra/rachis)' \
+              "https://crates.io/api/v1/crates/$crate/$version")"
+            if [ "$status" = "200" ]; then
+              echo "$crate $version is already published, skipping"
+              continue
+            fi
+            cargo publish -p "$crate" --locked
+          done
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # The notes are docs/releases/release-notes-v<version>.md, or this version's
+      # CHANGELOG.md section when that file does not exist.
+      - name: Release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ -f "docs/releases/release-notes-v$version.md" ]; then
+            cp "docs/releases/release-notes-v$version.md" notes.md
+            cat notes.md
+            exit 0
+          fi
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md has no section for $version" >&2
+            exit 1
+          fi
+          cat notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
