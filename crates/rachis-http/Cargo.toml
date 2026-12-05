@@ -13,6 +13,10 @@ readme = "README.md"
 keywords = ["axum", "middleware", "tower", "http"]
 categories = ["web-programming::http-server"]
 
+# docs.rs builds with every feature so feature-gated items are documented.
+[package.metadata.docs.rs]
+all-features = true
+
 [lints]
 workspace = true
 

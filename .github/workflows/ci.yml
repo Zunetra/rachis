@@ -23,3 +23,38 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-features
+
+  # The declared rust-version must stay true; resolver 3 picks dependencies that fit it.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - name: Check on 1.88
+        run: cargo check --workspace --all-features
+
+  # Each feature on its own, plus no features, so a gated item cannot quietly depend on another feature.
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-hack
+      - uses: Swatinem/rust-cache@v2
+      - name: Check each feature
+        run: cargo hack check --workspace --each-feature --no-dev-deps
+      - name: Test the framework-free core
+        run: cargo test -p rachis-api -p rachis-http --no-default-features
+
+  # Broken intra-doc links fail here, before docs.rs sees them.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build docs
+        run: cargo doc --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings

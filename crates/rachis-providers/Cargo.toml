@@ -13,6 +13,10 @@ readme = "README.md"
 keywords = ["email", "sms", "payments", "storage", "providers"]
 categories = ["web-programming"]
 
+# docs.rs builds with every feature so feature-gated items are documented.
+[package.metadata.docs.rs]
+all-features = true
+
 [lints]
 workspace = true
 
