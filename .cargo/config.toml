@@ -1,0 +1,3 @@
+[alias]
+# `cargo tour` opens the crate tour. Flags go after it, e.g. `cargo tour --list`.
+tour = "run -p rachis --example tour --"

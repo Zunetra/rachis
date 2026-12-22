@@ -53,9 +53,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.88
+      - uses: dtolnay/rust-toolchain@1.99
       - uses: Swatinem/rust-cache@v2
-      - name: Check on 1.88
+      - name: Check on 1.99
         run: cargo check --workspace --all-features
 
   # Each feature on its own, plus no features, so a gated item cannot quietly depend on another feature.

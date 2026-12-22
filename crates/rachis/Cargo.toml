@@ -68,6 +68,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
+ratatui = { workspace = true }
 
 [[example]]
 name = "quickstart"
@@ -76,3 +77,9 @@ required-features = ["axum", "full", "jwt", "local", "server", "webhook"]
 [[example]]
 name = "quickstart_actix"
 required-features = ["actix", "crypto", "ratelimit", "server"]
+
+# The tour is a terminal app that browses the crates. `test = true` runs its unit tests under `cargo test`.
+[[example]]
+name = "tour"
+path = "examples/tour/main.rs"
+test = true

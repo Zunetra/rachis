@@ -12,7 +12,7 @@
   <a href="https://docs.rs/rachis"><img alt="docs.rs" src="https://img.shields.io/docsrs/rachis"/></a>
   <a href="https://github.com/Zunetra/rachis/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Zunetra/rachis/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"/></a>
-  <img alt="MSRV 1.88" src="https://img.shields.io/badge/rustc-1.88%2B-orange.svg"/>
+  <img alt="MSRV 1.99" src="https://img.shields.io/badge/rustc-1.99%2B-orange.svg"/>
   <img alt="Edition 2024" src="https://img.shields.io/badge/edition-2024-dea584.svg"/>
 </p>
 
@@ -117,6 +117,7 @@ rachis/
       examples/
         quickstart.rs           a small axum service using most crates
         quickstart_actix.rs     the same kind of service on actix-web
+        tour/                   a terminal tour of the crates, with an opening
     rachis-api/src/
       error.rs                  ApiError, ErrorBody
       success.rs, redirect.rs   ApiEnvelope, ApiResponse, ApiRedirect
@@ -144,7 +145,7 @@ rachis/
 
 ## ✅ Prerequisites
 
-- Rust 1.88 or newer
+- Rust 1.99 or newer
 - Postgres, only for `rachis-pg`
 - Redis, only for `RedisRateLimiter`
 
@@ -161,6 +162,12 @@ cargo run -p rachis --example quickstart_actix --features actix,crypto,ratelimit
 
 # or axum
 cargo run -p rachis --example quickstart --features axum,full,jwt,local,server,webhook
+```
+
+Want to see the crates first? The tour is a terminal app: a short opening, then a browser with each crate's features, when to use it, and its docs. `?` shows the keys.
+
+```sh
+cargo run -p rachis --example tour
 ```
 
 In another terminal, against either one:
@@ -627,7 +634,7 @@ docker stop rachis-test-db
 
 The Rust examples in every README are compiled by `cargo test`, so update them when an API changes.
 
-CI runs all of this, checks each feature on its own, builds the docs, and checks Rust 1.88.
+CI runs all of this, checks each feature on its own, builds the docs, and checks Rust 1.99.
 
 - **Commits:** one line with a conventional prefix, such as `feat:`, `fix:`, `refactor:`, `chore:`, `docs:` or `test:`.
 - **Style:** explicit `return`, and `// === Name` for sections in source files.

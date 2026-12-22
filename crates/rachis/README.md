@@ -134,6 +134,10 @@ async fn main() -> std::io::Result<()> {
 
 Unknown routes, wrong methods, timeouts, oversized bodies and unreadable JSON all come back in the second shape.
 
+## Tour
+
+`cargo run -p rachis --example tour` opens a terminal tour of the crates: each one's features, when to use it, and its docs. Press `?` for the keys. Run it with `--list` to print the crates without a terminal, or `--no-intro` to skip the opening.
+
 ## Guides
 
 Each module is also its own crate, with a full guide:

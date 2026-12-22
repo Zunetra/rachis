@@ -75,14 +75,13 @@
   "explorer.fileNesting.enabled": true,
   "explorer.fileNesting.expand": false,
   "explorer.fileNesting.patterns": {
-    "Cargo.toml": "Cargo.lock, rustfmt.toml, .rustfmt.toml, clippy.toml, rust-toolchain.toml, rust-toolchain, deny.toml, .cargo",
-    "package.json": "package-lock.json, pnpm-lock.yaml, pnpm-workspace.yaml, yarn.lock, bun.lockb, .npmrc, .nvmrc, .node-version, .lintstagedrc*, .husky, .validate-branch-namerc*, project.json, renovate.json",
+    "Cargo.toml": "Cargo.lock, rustfmt.toml, .rustfmt.toml, clippy.toml, rust-toolchain.toml, rust-toolchain, deny.toml",
+    "package.json": "package-lock.json, pnpm-lock.yaml, pnpm-workspace.yaml, yarn.lock, bun.lockb, .npmrc, .nvmrc, .node-version, .lintstagedrc*, .validate-branch-namerc*, project.json, renovate.json",
     "nx.json": "tsconfig.base.json, vitest.workspace.ts",
     "tsconfig.json": "tsconfig.*.json, next-env.d.ts, env.d.ts, *.d.ts",
     ".prettierrc": ".prettierrc.*, prettier.config.*, .editorconfig",
     "tailwind.config.*": "postcss.config.*",
-    "eslint.config.*": "eslint.*.config.*, .eslintrc*, .eslintignore, .eslintcache",
-    "vite.config.*": "vite.*.config.*, vitest.config.*, vitest.*.config.*, vite-env.d.ts",
+    "vite.config.*": "vitest.config.*, vite-env.d.ts",
     "nuxt.config.ts": "nuxt.config.*, .nuxtrc, app.config.ts",
     "next.config.*": "next-env.d.ts",
     "astro.config.mjs": "astro.config.*",
@@ -142,6 +141,7 @@
     "rachis",
     "bitweave",
     "pnpm",
+    "actix",
     "axum",
     "tokio",
     "serde",
@@ -151,7 +151,6 @@
     "rustfmt",
     "clippy",
     "msrv",
-    "actix",
     "utoipa",
     "argon",
     "jsonwebtoken",
@@ -176,6 +175,7 @@
   "rust-analyzer.linkedProjects": [
     "./Cargo.toml"
   ],
+  "rust-analyzer.cargo.targetDir": true,
   "[toml]": {
     "editor.defaultFormatter": "tamasfe.even-better-toml"
   }

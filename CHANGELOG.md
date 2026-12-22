@@ -9,6 +9,18 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum supported Rust version is now 1.99, up from 1.88. CI checks it.
+
+### Added
+
+- A `tour` example: a terminal app with an opening scene, then a browser for
+  the seven crates. It shows each crate's features, when to use it and its
+  docs, with a paged help page. `--list` prints the crates without a
+  terminal. The tour uses `ratatui` as a dev dependency only, so no published
+  crate depends on it.
+
 ## [0.3.0] - 2026-12-22
 
 Release notes: [docs/releases/release-notes-v0.3.0.md](docs/releases/release-notes-v0.3.0.md)
