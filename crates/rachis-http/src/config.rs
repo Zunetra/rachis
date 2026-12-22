@@ -50,6 +50,12 @@ impl HttpConfig {
         return self;
     }
 
+    /// The largest body any route accepts.
+    #[cfg(feature = "actix")]
+    pub(crate) fn largest_body_bytes(&self) -> usize {
+        return self.route_limits.iter().map(|limits| limits.max_body_bytes).fold(self.max_body_bytes, usize::max);
+    }
+
     /// The body limit and timeout for a matched route pattern, or the defaults when none matched.
     pub(crate) fn limits_for(&self, matched_path: Option<&str>) -> (usize, Duration) {
         let route = matched_path.and_then(|path| self.route_limits.iter().find(|limits| limits.path == path));

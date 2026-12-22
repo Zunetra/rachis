@@ -16,8 +16,8 @@ The designs are in [PLAN.md](PLAN.md).
 It has only a health route, so almost nothing can break.
 
 - [ ] Replace `src/error.rs` and `src/response.rs` with `rachis::api`. Errors change from `{ error }` to `{ message, success, code? }`.
-- [ ] Wrap the router with `rachis::http::apply`.
-- [ ] Change `/health` from plain text to the envelope, and update its test.
+- [ ] Move from axum to actix-web, with `rachis::http::actix::{extractors, protect}`.
+- [ ] Keep `/health` as plain `ok`, and add `/health/ready`.
 - [ ] Build API keys on `opaque_token`, `hash_token` and `token_prefix`.
 - [ ] With 0.2: scan storage, upload limits and webhook signing.
 - [ ] With 0.2: recognition jobs and webhook delivery.
@@ -27,7 +27,7 @@ It has only a health route, so almost nothing can break.
 Success and error bodies already have the same basic shape.
 
 - [ ] Replace `src/error.rs` and `src/response.rs`. The constructors differ slightly: `ApiError::NotFound(..)` becomes `ApiError::not_found(..)`, and `Internal(..)` becomes `ApiError::internal(..)`.
-- [ ] Replace `src/hardening.rs` with `apply`. Framework errors, such as an unknown route, become JSON, and responses gain a request id.
+- [ ] Move from axum to actix-web, replacing `src/hardening.rs` with `rachis::http::actix::{extractors, protect}`. Framework errors, such as an unknown route, become JSON, and responses gain a request id.
 - [ ] Replace `src/rate_limit.rs`. National can use Redis; stations stay in memory.
 - [ ] Replace `src/email.rs`, with Mailtrap on national.
 - [ ] With 0.2: evidence storage, local on stations and R2 on national, and `JwtKeys`.

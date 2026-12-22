@@ -10,7 +10,7 @@ homepage.workspace = true
 rust-version.workspace = true
 documentation = "https://docs.rs/rachis-api"
 readme = "README.md"
-keywords = ["axum", "api", "error", "response", "http"]
+keywords = ["axum", "actix-web", "error", "response", "http"]
 categories = ["web-programming::http-server"]
 
 # docs.rs builds with every feature so feature-gated items are documented.
@@ -21,6 +21,7 @@ all-features = true
 workspace = true
 
 [dependencies]
+actix-web = { workspace = true, optional = true }
 axum = { workspace = true, optional = true, features = ["json"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -32,11 +33,13 @@ jsonwebtoken = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
+actix-web = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [features]
-default = ["axum"]
+default = []
 axum = ["dep:axum"]
+actix = ["dep:actix-web"]
 sqlx = ["dep:sqlx"]
 argon2 = ["dep:argon2"]
 jwt = ["dep:jsonwebtoken"]

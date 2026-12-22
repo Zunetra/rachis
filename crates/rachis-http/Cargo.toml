@@ -10,7 +10,7 @@ homepage.workspace = true
 rust-version.workspace = true
 documentation = "https://docs.rs/rachis-http"
 readme = "README.md"
-keywords = ["axum", "middleware", "tower", "http"]
+keywords = ["axum", "actix-web", "middleware", "http"]
 categories = ["web-programming::http-server"]
 
 # docs.rs builds with every feature so feature-gated items are documented.
@@ -23,20 +23,25 @@ workspace = true
 [dependencies]
 rachis-api = { workspace = true }
 thiserror = { workspace = true }
+actix-web = { workspace = true, optional = true }
 axum = { workspace = true, optional = true, features = ["json", "tokio", "matched-path"] }
 tower-http = { workspace = true, optional = true, features = ["trace", "cors", "request-id", "set-header"] }
+futures-core = { workspace = true, optional = true }
 http-body-util = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["time"] }
 tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true, features = ["env-filter", "json"] }
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+actix-web = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tower = { workspace = true, features = ["util"] }
 serde_json = { workspace = true }
 
 [features]
-default = ["axum"]
+default = []
 axum = ["dep:axum", "dep:http-body-util", "dep:tokio", "dep:tower-http", "dep:tracing", "rachis-api/axum"]
-# Starting and stopping the service, and log output.
-server = ["axum", "axum/http1", "tokio/macros", "tokio/net", "tokio/signal", "dep:tracing-subscriber"]
+actix = ["dep:actix-web", "dep:futures-core", "dep:tokio", "dep:tracing", "dep:uuid", "rachis-api/actix"]
+# Shutdown signals and log output for any framework, plus `serve` when `axum` is on too.
+server = ["axum?/http1", "dep:tokio", "tokio/macros", "tokio/net", "tokio/signal", "dep:tracing", "dep:tracing-subscriber"]

@@ -1,15 +1,169 @@
 # rachis-api
 
-Shared HTTP error and response envelope shapes for Rust web backends.
+One error shape, one success shape, redirects and cursor pages for Rust web backends. Return them straight from actix-web or axum handlers.
 
-- `ApiError`: one variant per 4xx and 5xx, rendered as `{ message, success: false, code?, data?, fields? }`.
-- `ApiResponse` and `ApiEnvelope`: every 2xx, rendered as `{ message, data, success: true }`.
-- `ApiRedirect`: every 3xx, with no body.
-- `PageQuery` and `Page`: cursor pages for list endpoints, with no count query.
-- `ApiError::invalid_credentials()`: the one 401 every failed login returns.
+## Feature flags
 
-The core has no framework dependency: `render()` on each type returns a `u16` status, string headers and JSON body. Use `status_code()` and `from_status_code()` there; `.header()` takes string names.
+Nothing is on by default.
 
-Features: `axum` (default) adds `IntoResponse` for every type plus `status()` and `from_status()` taking axum's `StatusCode`. `sqlx`, `argon2` and `jwt` add `From` conversions into `ApiError`; `openapi` derives `utoipa::ToSchema`.
+| Feature | What it adds |
+| --- | --- |
+| `actix` | `ResponseError` for `ApiError`, and `Responder` for the success and redirect types |
+| `axum` | `IntoResponse` for all of them, plus `ApiError::status` and `ApiError::from_status` |
+| `sqlx`, `argon2`, `jwt` | Turns that library's errors into a 500, so `?` works on them |
+| `openapi` | `utoipa::ToSchema` on the response and page types |
 
-See the [repository README](https://github.com/Zunetra/rachis#readme) for the full picture. Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).
+```toml
+# actix-web
+rachis-api = { version = "0.3", features = ["actix"] }
+
+# axum
+rachis-api = { version = "0.3", features = ["axum"] }
+
+# The core alone
+rachis-api = "0.3"
+```
+
+## What clients see
+
+```json
+{ "message": "Student found.", "data": { "id": 1 }, "success": true }
+```
+
+```json
+{ "message": "No such student.", "success": false, "code": "STUDENT_NOT_FOUND" }
+```
+
+- `code` is the stable part. Clients branch on it, never on `message`.
+- `data` and `fields` appear only on errors that carry them.
+- A 500 always says `Something went wrong.` The real cause goes to the logs.
+
+## actix-web
+
+```rust,no_run
+use actix_web::{App, HttpServer, web};
+use rachis_api::{ApiEnvelope, ApiError, ApiResponse};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize)]
+struct Student {
+    id: u32,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct NewStudent {
+    name: String,
+}
+
+async fn show_student(id: web::Path<u32>) -> Result<ApiEnvelope<Student>, ApiError> {
+    if *id != 1 {
+        return Err(ApiError::not_found_with_code("No such student.", "STUDENT_NOT_FOUND"));
+    }
+    return Ok(ApiEnvelope::ok("Student found.", Student { id: 1, name: "Ada".into() }));
+}
+
+async fn create_student(body: web::Json<NewStudent>) -> Result<ApiResponse<Student>, ApiError> {
+    if body.name.trim().is_empty() {
+        return Err(ApiError::validation("Check the form.", [("name", "Enter a name.")]));
+    }
+    let student = Student { id: 2, name: body.into_inner().name };
+    return Ok(ApiResponse::created("Student created.", student).location("/students/2"));
+}
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    return HttpServer::new(|| {
+        App::new()
+            .service(web::resource("/students").route(web::post().to(create_student)))
+            .service(web::resource("/students/{id}").route(web::get().to(show_student)))
+    })
+    .bind(("127.0.0.1", 3000))?
+    .run()
+    .await;
+}
+```
+
+## axum
+
+```rust
+use axum::extract::Path;
+use axum::routing::get;
+use axum::{Json, Router};
+use rachis_api::{ApiEnvelope, ApiError, ApiResponse};
+
+async fn show_student(Path(id): Path<u32>) -> Result<ApiEnvelope<String>, ApiError> {
+    if id != 1 {
+        return Err(ApiError::not_found_with_code("No such student.", "STUDENT_NOT_FOUND"));
+    }
+    return Ok(ApiEnvelope::ok("Student found.", "Ada".to_string()));
+}
+
+async fn create_student(Json(name): Json<String>) -> ApiResponse<String> {
+    return ApiResponse::created("Student created.", name).location("/students/2");
+}
+
+fn routes() -> Router {
+    return Router::new().route("/students/{id}", get(show_student).post(create_student));
+}
+```
+
+## Choosing an error
+
+| Situation | Use |
+| --- | --- |
+| Any status, with a message | `ApiError::not_found("...")`, `ApiError::conflict("...")` and so on, one for each 4xx and 5xx |
+| The client must react to it | The `_with_code` form, such as `ApiError::forbidden_with_code("...", "INSUFFICIENT_ROLE")` |
+| Any failed login | `ApiError::invalid_credentials()`, whichever field was wrong |
+| Invalid form fields | `ApiError::validation("...", [("email", "...")])` |
+| Over a rate limit | `ApiError::too_many_requests(Some(seconds))`, which sets `Retry-After` |
+| A failure that is not the caller's fault | `.map_err(ApiError::internal)` |
+
+## Choosing a success
+
+| Answer | Use |
+| --- | --- |
+| 200 | `ApiEnvelope::ok(message, data)` |
+| 201 with `Location` | `ApiResponse::created(message, data).location(uri)` |
+| 202 | `ApiResponse::accepted(message, data)` |
+| 204, no body | `ApiResponse::no_content()` |
+| After a form post | `ApiRedirect::see_other(uri)` |
+
+## Pages
+
+Fetch one row more than the page holds. The extra row shows whether another page exists, so no count query is needed.
+
+```rust
+use rachis_api::{ApiError, Page, PageQuery};
+
+fn list_numbers(query: &PageQuery) -> Result<Page<u32>, ApiError> {
+    let request = query.resolve::<u32>(20, 100)?; // default limit, largest limit
+    let after = request.after.unwrap_or(0);
+
+    // Stands in for: WHERE id > $1 ORDER BY id LIMIT $2
+    let rows: Vec<u32> = (after + 1..=50).take(request.fetch_limit() as usize).collect();
+    return Page::from_rows(rows, request.limit, |id| *id);
+}
+
+let first = list_numbers(&PageQuery { limit: Some(2), cursor: None }).unwrap();
+assert_eq!(first.items, [1, 2]);
+
+let second = list_numbers(&PageQuery { limit: Some(2), cursor: first.next_cursor }).unwrap();
+assert_eq!(second.items, [3, 4]);
+```
+
+The cursor must be unique per row, or rows that share a value are skipped. When sorting by date, use the date and the id together.
+
+## Another framework
+
+Each type has a `render` method that returns plain parts: a status, headers and a body. An adapter only has to send them.
+
+```rust
+use rachis_api::ApiError;
+
+let rendered = ApiError::too_many_requests(Some(60)).render();
+assert_eq!(rendered.status, 429);
+assert_eq!(rendered.retry_after_secs, Some(60));
+```
+
+Part of [rachis](https://github.com/Zunetra/rachis#readme). Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).

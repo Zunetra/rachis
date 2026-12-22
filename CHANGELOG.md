@@ -9,6 +9,37 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+Release notes: [docs/releases/release-notes-v0.3.0.md](docs/releases/release-notes-v0.3.0.md)
+
+### Breaking
+
+- **No crate turns anything on by default.** List `axum` or `actix`, and every
+  module you use. In 0.2, `api`, `http` and `axum` were on.
+- `full` no longer includes `axum`. It turns on modules, not a framework.
+- `rachis-crypto` and `rachis-ratelimit` need their `api` feature for the
+  conversions into `ApiError`. The `rachis` crate turns it on for you.
+- The `server` feature no longer turns on `axum`. `serve` and `serve_until`
+  need both.
+
+### Added
+
+- actix-web 4 support behind `actix` in every crate that touches HTTP. Both
+  frameworks can be on together.
+- `rachis-api`: `ResponseError` for `ApiError`; `Responder` for `ApiEnvelope`,
+  `ApiResponse` and `ApiRedirect`; `actix::into_actix`.
+- `rachis-http`: the `actix` module with `protect`, `extractors`, `user_agent`
+  and the cookie helpers, and `FromRequest` for `ClientIp` and `ClientType`.
+- `rachis-pg`: `FromRequest` for `IdempotencyKey`.
+- `ApiError` is `Clone`.
+- The `quickstart_actix` example.
+
+### Documentation
+
+- Every crate has a full guide, shown on crates.io and docs.rs.
+- The examples in every README are compiled as doctests.
+
 ## [0.2.0] - 2026-12-22
 
 Release notes: [docs/releases/release-notes-v0.2.0.md](docs/releases/release-notes-v0.2.0.md)
@@ -114,6 +145,7 @@ rachis = { version = "0.1", features = ["full"] }
 
 Minimum supported Rust version: 1.88.
 
-[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Zunetra/rachis/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Zunetra/rachis/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Zunetra/rachis/releases/tag/v0.1.0

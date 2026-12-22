@@ -2,6 +2,7 @@
 //!
 //! [`build_set_cookie`] and [`find_cookie`] work on plain strings for any framework;
 //! with the `axum` feature, [`set_cookie`], [`clear_cookie`] and [`read_cookie`] work on a `HeaderMap`.
+//! The `actix` module has the same three for actix-web's own `HeaderMap`.
 
 // === Options
 

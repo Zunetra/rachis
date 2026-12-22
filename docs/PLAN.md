@@ -150,15 +150,20 @@ Each app still decides which actions need a second factor and stores its own row
 
 ## 0.3: actix-web
 
-Amanu and Ofin are moving to actix-web. Klassivox and Atlas stay on axum, which stays the default.
+Amanu and Ofin are moving to actix-web. Klassivox and Atlas stay on axum. Neither framework is on by default.
 
-- [ ] Feature `actix` on `rachis-api`, `rachis-http`, `rachis-pg` and `rachis`.
-- [ ] Errors, responses and redirects returned straight from handlers.
-- [ ] The same request ids, tracing, CORS, error bodies, limits and security headers as `apply`, including limits per route.
-- [ ] `ClientIp`, `ClientType` and `IdempotencyKey` as extractors, and the cookie helpers.
-- [ ] Startup and clean shutdown.
+- [x] Feature `actix` on `rachis-api`, `rachis-http`, `rachis-pg` and `rachis`.
+- [x] Errors, responses and redirects returned straight from handlers.
+- [x] The same request ids, tracing, CORS, error bodies, limits and security headers as `apply`, including limits per route.
+- [x] `ClientIp`, `ClientType` and `IdempotencyKey` as extractors, and the cookie helpers.
+- [x] Startup and clean shutdown: actix's `HttpServer` already finishes running requests, so rachis adds only `init_tracing` and `shutdown_signal`.
 
 **Tests:** the axum behaviour tests, repeated through an actix app.
+
+### This part is done when
+
+- [ ] CI passes with both adapters on together and each on its own.
+- [ ] Amanu runs on it.
 
 ## Not scheduled
 

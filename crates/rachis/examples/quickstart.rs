@@ -1,5 +1,5 @@
 //! A small axum service using every rachis crate. Run with:
-//! `cargo run -p rachis --example quickstart --features full,jwt,local,server,webhook`, then `curl -i localhost:3000/login -d '{}'`.
+//! `cargo run -p rachis --example quickstart --features axum,full,jwt,local,server,webhook`, then `curl -i localhost:3000/login -d '{}'`.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

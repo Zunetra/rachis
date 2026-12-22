@@ -9,8 +9,13 @@
 //!
 //! The core has no framework dependency: each type's `render` method reduces it to a
 //! status code, headers and body. Framework adapters only translate that result.
-//! The `axum` feature (on by default) adds `IntoResponse` for every type.
+//! The `axum` feature adds `IntoResponse` for every type, and the `actix`
+//! feature adds `ResponseError` and `Responder`.
+// The README is the guide. Including it here puts it on docs.rs and compiles its examples as doctests.
+#![cfg_attr(all(feature = "actix", feature = "axum"), doc = include_str!("../README.md"))]
 
+#[cfg(feature = "actix")]
+pub mod actix;
 #[cfg(feature = "axum")]
 pub mod axum;
 pub mod codes;

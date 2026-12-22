@@ -11,14 +11,14 @@ pub const IDEMPOTENCY_SQL: &str = include_str!("../sql/idempotency.sql");
 pub const IDEMPOTENCY_HOURS: i32 = 24;
 
 const MAX_KEY_CHARS: usize = 200;
-#[cfg(feature = "axum")]
+#[cfg(any(feature = "actix", feature = "axum"))]
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 
 // === IdempotencyKey
 
 /// The caller's `Idempotency-Key` header: up to 200 visible ASCII characters, unique per change.
 ///
-/// With the `axum` feature it is an extractor, and a missing key is a 400.
+/// With the `axum` or `actix` feature it is an extractor, and a missing key is a 400.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdempotencyKey(String);
 
@@ -45,6 +45,17 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for IdempotencyKey {
     async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let value = parts.headers.get(IDEMPOTENCY_HEADER).and_then(|value| value.to_str().ok());
         return Ok(IdempotencyKey::from_header(value)?);
+    }
+}
+
+#[cfg(feature = "actix")]
+impl actix_web::FromRequest for IdempotencyKey {
+    type Error = ApiError;
+    type Future = std::future::Ready<Result<Self, ApiError>>;
+
+    fn from_request(request: &actix_web::HttpRequest, _payload: &mut actix_web::dev::Payload) -> Self::Future {
+        let value = request.headers().get(IDEMPOTENCY_HEADER).and_then(|value| value.to_str().ok());
+        return std::future::ready(IdempotencyKey::from_header(value).map_err(ApiError::from));
     }
 }
 
