@@ -12,7 +12,7 @@ Nothing is on by default. The in-memory limiter is always there.
 | `redis` | `RedisRateLimiter`, which shares one count between all your servers |
 
 ```toml
-rachis-ratelimit = { version = "0.3", features = ["api", "redis"] }
+rachis-ratelimit = { version = "0.4", features = ["api", "redis"] }
 ```
 
 ## How it works

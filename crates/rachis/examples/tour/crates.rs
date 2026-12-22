@@ -65,7 +65,7 @@ pub const CRATES: [CrateInfo; 7] = [
         features: &[
             ("axum", "IntoResponse for all the response types"),
             ("actix", "ResponseError for ApiError, and Responder for the success and redirect types"),
-            ("sqlx", "A 500 for sqlx errors, so ? works on them"),
+            ("sqlx", "The right status for each sqlx error, so ? works on them, plus DbError and DbResultExt"),
             ("argon2", "A 500 for argon2 errors, so ? works on them"),
             ("jwt", "A 500 for jsonwebtoken errors, so ? works on them"),
             ("openapi", "utoipa::ToSchema on the response and page types"),

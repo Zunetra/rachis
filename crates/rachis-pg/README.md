@@ -12,7 +12,7 @@ Nothing is on by default. Jobs work without a framework.
 | `axum` | `IdempotencyKey` as an axum extractor |
 
 ```toml
-rachis-pg = { version = "0.3", features = ["actix"] }
+rachis-pg = { version = "0.4", features = ["actix"] }
 ```
 
 You also need `sqlx` 0.8 with one of its `tls-*` features if your database uses TLS, and `async-trait` to write job handlers.
@@ -122,7 +122,7 @@ async fn create_order(
     body: web::Bytes,
 ) -> Result<HttpResponse, ApiError> {
     let scope = "client-1:create_order"; // who is calling, and what for
-    let mut tx = pool.begin().await.map_err(ApiError::internal)?;
+    let mut tx = pool.begin().await?;
 
     if let Idempotency::Replay { status, response } = begin_idempotent(&mut tx, scope, &key, &body).await? {
         let status = StatusCode::from_u16(status).map_err(ApiError::internal)?;
@@ -131,7 +131,7 @@ async fn create_order(
 
     let order = serde_json::json!({ "id": 1 }); // make your change here, using `tx`
     finish_idempotent(&mut tx, scope, &key, 201, &order).await?;
-    tx.commit().await.map_err(ApiError::internal)?;
+    tx.commit().await?;
     return Ok(HttpResponse::Created().json(order));
 }
 ```
@@ -152,7 +152,7 @@ async fn create_order(
     key: IdempotencyKey,
     body: Bytes,
 ) -> Result<ApiEnvelope<()>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::internal)?;
+    let mut tx = pool.begin().await?;
     let _outcome = begin_idempotent(&mut tx, "client-1:create_order", &key, &body).await?;
     // Continue exactly as above.
     return Ok(ApiEnvelope::ok("Order created.", ()));
@@ -181,7 +181,7 @@ Postgres only. SQLite has no `SKIP LOCKED`, which is what stops two workers from
 
 ## Tests
 
-They need a throwaway database, so they are ignored by default:
+They need a throwaway database, so they are ignored by default. CI runs them on Postgres 17 and 18:
 
 ```sh
 docker run --rm -d --name rachis-test-db -e POSTGRES_PASSWORD=rachis -p 5499:5432 postgres:17-alpine

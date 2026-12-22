@@ -48,3 +48,21 @@ fn redirects_render_without_a_body() {
     assert_eq!(rendered.status, 303);
     assert!(rendered.json_body.is_none());
 }
+
+#[test]
+fn forbidden_can_carry_data() {
+    let err = ApiError::forbidden_with_data("Upgrade to add more.", "PLAN_LIMIT_REACHED", json!({ "limit": 3 }));
+    let expected = json!({
+        "message": "Upgrade to add more.",
+        "success": false,
+        "code": "PLAN_LIMIT_REACHED",
+        "data": { "limit": 3 }
+    });
+    assert_eq!(body(err), (403, expected, None));
+}
+
+#[test]
+fn public_message_hides_the_cause_of_a_500() {
+    assert_eq!(ApiError::internal("db down").public_message(), "Something went wrong.");
+    assert_eq!(ApiError::not_found("No such student.").public_message(), "No such student.");
+}

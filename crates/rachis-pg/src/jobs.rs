@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use rachis_api::{ApiError, DbError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -42,9 +43,13 @@ pub enum EnqueueError {
     Database(#[from] sqlx::Error),
 }
 
-impl From<EnqueueError> for rachis_api::ApiError {
+// A constraint failure on the jobs table is not the caller's fault, so it stays a 500.
+impl From<EnqueueError> for ApiError {
     fn from(err: EnqueueError) -> Self {
-        return rachis_api::ApiError::internal(err);
+        return match err {
+            EnqueueError::Database(source) if DbError::of(&source) == DbError::Transient => ApiError::from(source),
+            other => ApiError::internal(other),
+        };
     }
 }
 

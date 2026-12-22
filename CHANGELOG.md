@@ -9,12 +9,31 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+Release notes: [docs/releases/release-notes-v0.4.0.md](docs/releases/release-notes-v0.4.0.md)
+
+### Breaking
+
+- With the `sqlx` feature, a database error is no longer always a 500. Unique,
+  foreign key and exclusion failures are a 409, check failures a 422, and
+  transient errors a 503 with `Retry-After`.
+- `ApiError` is `#[non_exhaustive]`, so a `match` on it needs a `_` arm.
+
 ### Changed
 
+- `rachis-pg`: a transient database error in `EnqueueError` or
+  `IdempotencyError` becomes a 503. Others stay a 500.
+- CI tests against Postgres 17 and 18.
 - The minimum supported Rust version is now 1.99, up from 1.88. CI checks it.
 
 ### Added
 
+- `rachis-api`: `DbError`, which classifies a `sqlx::Error`, and `DbResultExt`
+  with `on_unique`, `on_foreign_key` and `on_check`, behind `sqlx`.
+- `rachis-api`: the `ALREADY_EXISTS`, `REFERENCE_CONFLICT`, `RECORD_CONFLICT`,
+  `INVALID_VALUE` and `TRY_AGAIN` codes.
+- `rachis-api`: `ApiError::ForbiddenWithData` and `ApiError::public_message`.
 - A `tour` example: a terminal app with an opening scene, then a browser for
   the seven crates. It shows each crate's features, when to use it and its
   docs, with a paged help page. `--list` prints the crates without a
@@ -157,7 +176,8 @@ rachis = { version = "0.1", features = ["full"] }
 
 Minimum supported Rust version: 1.88.
 
-[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Zunetra/rachis/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Zunetra/rachis/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Zunetra/rachis/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Zunetra/rachis/releases/tag/v0.1.0

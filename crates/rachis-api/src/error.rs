@@ -24,6 +24,7 @@ pub const RATE_LIMITED_MESSAGE: &str = "Too many requests. Please wait and try a
 /// `code` is the stable, machine-readable part: clients branch on it, never on `message`.
 /// 418 is left out because it is not a real status.
 #[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
 // Variant fields are the same `message` and `code` throughout, documented above.
 #[allow(missing_docs)]
 pub enum ApiError {
@@ -40,6 +41,9 @@ pub enum ApiError {
     /// 403.
     #[error("{message}")]
     Forbidden { message: String, code: Option<&'static str> },
+    /// 403 with structured `data`, such as the limit that was reached.
+    #[error("{message}")]
+    ForbiddenWithData { message: String, code: &'static str, data: serde_json::Value },
     /// 404.
     #[error("{message}")]
     NotFound { message: String, code: Option<&'static str> },
@@ -224,6 +228,11 @@ impl ApiError {
         };
     }
 
+    /// 403 carrying structured `data`.
+    pub fn forbidden_with_data(message: impl Into<String>, code: &'static str, data: serde_json::Value) -> Self {
+        return ApiError::ForbiddenWithData { message: message.into(), code, data };
+    }
+
     /// 409 carrying structured `data`.
     pub fn conflict_with_data(message: impl Into<String>, code: &'static str, data: serde_json::Value) -> Self {
         return ApiError::ConflictWithData { message: message.into(), code, data };
@@ -301,13 +310,23 @@ impl ApiError {
         };
     }
 
+    /// The message a client sees, for showing an error outside a response, such as in a bulk import report.
+    ///
+    /// Use this instead of `to_string`, which includes the hidden detail of a 500.
+    pub fn public_message(&self) -> String {
+        return match self {
+            ApiError::Internal(_) => INTERNAL_ERROR_MESSAGE.to_string(),
+            other => other.to_string(),
+        };
+    }
+
     /// The HTTP status this error renders with.
     pub fn status_code(&self) -> u16 {
         return match self {
             ApiError::BadRequest { .. } => 400,
             ApiError::Unauthorized { .. } => 401,
             ApiError::PaymentRequired { .. } => 402,
-            ApiError::Forbidden { .. } => 403,
+            ApiError::Forbidden { .. } | ApiError::ForbiddenWithData { .. } => 403,
             ApiError::NotFound { .. } => 404,
             ApiError::MethodNotAllowed { .. } => 405,
             ApiError::NotAcceptable { .. } => 406,
@@ -370,7 +389,8 @@ impl ApiError {
                 retry_after = retry_after_secs;
                 (message, code)
             }
-            ApiError::ConflictWithData { message, code, data: payload } => {
+            ApiError::ForbiddenWithData { message, code, data: payload }
+            | ApiError::ConflictWithData { message, code, data: payload } => {
                 data = Some(payload);
                 (message, Some(code))
             }
@@ -460,13 +480,6 @@ pub struct RenderedError {
 }
 
 // === Conversions
-
-#[cfg(feature = "sqlx")]
-impl From<sqlx::Error> for ApiError {
-    fn from(err: sqlx::Error) -> Self {
-        return ApiError::Internal(err.to_string());
-    }
-}
 
 #[cfg(feature = "argon2")]
 impl From<argon2::password_hash::Error> for ApiError {

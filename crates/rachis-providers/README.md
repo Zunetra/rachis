@@ -15,7 +15,7 @@ Nothing is on by default. The traits and the `Log*` development versions are alw
 | `local` | `LocalStorageProvider`, for this machine's disk | `StorageProvider` |
 
 ```toml
-rachis-providers = { version = "0.3", features = ["mailtrap", "r2"] }
+rachis-providers = { version = "0.4", features = ["mailtrap", "r2"] }
 ```
 
 ## How it works

@@ -1,4 +1,4 @@
-use rachis_api::{ApiError, codes};
+use rachis_api::{ApiError, DbError, codes};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -81,6 +81,7 @@ pub enum IdempotencyError {
     Database(#[from] sqlx::Error),
 }
 
+// A constraint failure on the idempotency table is not the caller's fault, so it stays a 500.
 impl From<IdempotencyError> for ApiError {
     fn from(err: IdempotencyError) -> Self {
         return match err {
@@ -92,6 +93,7 @@ impl From<IdempotencyError> for ApiError {
                 "That Idempotency-Key was already used for a different request.",
                 codes::IDEMPOTENCY_CONFLICT,
             ),
+            IdempotencyError::Database(source) if DbError::of(&source) == DbError::Transient => ApiError::from(source),
             other => ApiError::internal(other),
         };
     }

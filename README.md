@@ -45,7 +45,7 @@ It started inside Zunetra, where that drift was real: two backends answered erro
 
 rachis is not a framework. You keep axum or actix-web, your own state, your own database schema and your own rules about who may do what.
 
-**Status: 0.3.0.** The API can still change between minor versions while rachis is on 0.x. [CHANGELOG.md](CHANGELOG.md) lists every change, with breaking ones first.
+**Status: 0.4.0.** The API can still change between minor versions while rachis is on 0.x. [CHANGELOG.md](CHANGELOG.md) lists every change, with breaking ones first.
 
 ## 🔌 Framework support
 
@@ -119,6 +119,7 @@ rachis/
         quickstart_actix.rs     the same kind of service on actix-web
         tour/                   a terminal tour of the crates, with an opening
     rachis-api/src/
+      db.rs                     DbError and DbResultExt, behind `sqlx`
       error.rs                  ApiError, ErrorBody
       success.rs, redirect.rs   ApiEnvelope, ApiResponse, ApiRedirect
       page.rs                   PageQuery, PageRequest, Page
@@ -197,7 +198,7 @@ curl -X POST localhost:3000/files --data 'hello'
 ```toml
 [dependencies]
 actix-web = "4"
-rachis = { version = "0.3", features = ["actix", "server"] }
+rachis = { version = "0.4", features = ["actix", "server"] }
 ```
 
 ```rust,no_run
@@ -258,7 +259,7 @@ Four things to know about actix-web:
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-rachis = { version = "0.3", features = ["axum", "server"] }
+rachis = { version = "0.4", features = ["axum", "server"] }
 ```
 
 ```rust,no_run
@@ -407,6 +408,24 @@ async fn create_order(pool: &PgPool, key: &IdempotencyKey, body: &[u8]) -> Resul
 }
 ```
 
+### Answer a database error
+
+Feature `sqlx`. `?` already gives a duplicate a 409 and a deadlock a 503. Name the failure you expect to say more. [Guide](crates/rachis-api/README.md#database-errors)
+
+```rust
+use rachis::api::{ApiError, DbResultExt};
+use sqlx::PgPool;
+
+async fn add_supplier(pool: &PgPool, code: &str) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO suppliers (code) VALUES ($1)")
+        .bind(code)
+        .execute(pool)
+        .await
+        .on_unique("That supplier code is taken.", "SUPPLIER_CODE_TAKEN")?;
+    return Ok(());
+}
+```
+
 ### Return a page of results
 
 Feature `sqlx`. [Guide](crates/rachis-api/README.md#pages)
@@ -498,7 +517,8 @@ Nothing is on by default.
 | `mailtrap`, `termii`, `paystack`, `r2`, `local` | The provider of that name, and `providers` |
 | `pg` | `rachis::pg`: background jobs and idempotency keys |
 | `full` | `api`, `http`, `crypto`, `ratelimit` and `providers`. No framework, and no database driver |
-| `sqlx`, `argon2` | Turns that library's errors into a 500, so `?` works on them. `jwt` does the same for `jsonwebtoken` |
+| `sqlx` | Gives each database error the right status, so `?` works on them. Adds `DbError` and `DbResultExt` |
+| `argon2` | Turns `argon2` errors into a 500, so `?` works on them. `jwt` does the same for `jsonwebtoken` |
 | `openapi` | `utoipa::ToSchema` on the response and page types |
 | `api`, `http` | Those two without a framework, for writing your own adapter |
 
@@ -524,6 +544,11 @@ Your app adds its own next to these.
 | `VALIDATION_FAILED` | 422 | One or more fields are wrong; see `fields` |
 | `INVALID_PAGE_LIMIT`, `INVALID_CURSOR` | 400 | A bad page query |
 | `INVALID_CLIENT_TYPE` | 400 | `X-Client-Type` is not `web` or `app` |
+| `ALREADY_EXISTS` | 409 | A record with the same unique value exists |
+| `REFERENCE_CONFLICT` | 409 | A related record is missing, or this one is still in use |
+| `RECORD_CONFLICT` | 409 | The record conflicts with another, such as an overlapping booking |
+| `INVALID_VALUE` | 422 | The database refused a value |
+| `TRY_AGAIN` | 503 | The database was busy. Nothing was changed |
 | `IDEMPOTENCY_KEY_REQUIRED` | 400 | The key is missing or unusable |
 | `IDEMPOTENCY_CONFLICT` | 409 | The key was used for a different request |
 | `ROUTE_NOT_FOUND` | 404 | No such route |

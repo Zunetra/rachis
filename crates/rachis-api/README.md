@@ -10,18 +10,19 @@ Nothing is on by default.
 | --- | --- |
 | `actix` | `ResponseError` for `ApiError`, and `Responder` for the success and redirect types |
 | `axum` | `IntoResponse` for all of them, plus `ApiError::status` and `ApiError::from_status` |
-| `sqlx`, `argon2`, `jwt` | Turns that library's errors into a 500, so `?` works on them |
+| `sqlx` | Gives each database error the right status, so `?` works on them. Adds `DbError` and `DbResultExt` |
+| `argon2`, `jwt` | Turns that library's errors into a 500, so `?` works on them |
 | `openapi` | `utoipa::ToSchema` on the response and page types |
 
 ```toml
 # actix-web
-rachis-api = { version = "0.3", features = ["actix"] }
+rachis-api = { version = "0.4", features = ["actix"] }
 
 # axum
-rachis-api = { version = "0.3", features = ["axum"] }
+rachis-api = { version = "0.4", features = ["axum"] }
 
 # The core alone
-rachis-api = "0.3"
+rachis-api = "0.4"
 ```
 
 ## What clients see
@@ -117,7 +118,53 @@ fn routes() -> Router {
 | Any failed login | `ApiError::invalid_credentials()`, whichever field was wrong |
 | Invalid form fields | `ApiError::validation("...", [("email", "...")])` |
 | Over a rate limit | `ApiError::too_many_requests(Some(seconds))`, which sets `Retry-After` |
+| The client needs detail to act on | `ApiError::conflict_with_data(...)` or `ApiError::forbidden_with_data(...)` |
+| A database error | `?`, or a helper from [Database errors](#database-errors) |
 | A failure that is not the caller's fault | `.map_err(ApiError::internal)` |
+
+To show an error outside a response, such as in an import report, use `public_message()`. It hides the cause of a 500, which `to_string()` does not.
+
+## Database errors
+
+With the `sqlx` feature, `?` on a `sqlx` result gives each error the right status:
+
+| Database error | Answer | Code |
+| --- | --- | --- |
+| Unique | 409 | `ALREADY_EXISTS` |
+| Foreign key | 409 | `REFERENCE_CONFLICT` |
+| Exclusion, such as overlapping bookings | 409 | `RECORD_CONFLICT` |
+| Check | 422 | `INVALID_VALUE` |
+| Deadlock, serialization failure, lock or pool timeout, too many connections, database starting | 503 with `Retry-After` | `TRY_AGAIN` |
+| Anything else, including a missing value, `RowNotFound` and a lost connection | 500 | None |
+
+These messages are general, and never name a table or constraint. When you expect a failure, say what went wrong:
+
+```rust
+use rachis_api::{ApiError, DbError, DbResultExt};
+
+// One expected failure.
+fn supplier_saved(result: Result<(), sqlx::Error>) -> Result<(), ApiError> {
+    return result.on_unique("That supplier code is taken.", "SUPPLIER_CODE_TAKEN");
+}
+
+// Several. Constraint names come from your migration.
+fn product_saved(result: Result<(), sqlx::Error>) -> Result<(), ApiError> {
+    return result.map_err(|err| match DbError::of(&err) {
+        DbError::Unique { constraint: Some("products_barcode_key") } => {
+            ApiError::conflict_with_code("That barcode is taken.", "BARCODE_TAKEN")
+        }
+        DbError::ForeignKey { .. } => ApiError::bad_request_with_code("No such category.", "UNKNOWN_CATEGORY"),
+        _ => ApiError::from(err),
+    });
+}
+```
+
+- **A foreign key error has two meanings:** the related record is missing, or this one is still in use. Your query knows which, so say so.
+- **Handle duplicates yourself where they reveal something.** On sign-up, a 409 tells a stranger that an email has an account.
+- **After a `TRY_AGAIN`,** run the whole transaction again, not only the query that failed.
+- **A lost connection is a 500** because the change may already have been saved.
+- **Logs:** default 4xx and 503 answers log the table, constraint and database code as a warning.
+- **MySQL and SQLite:** unique, foreign key and check failures work. Constraint names and exclusion constraints are Postgres only, and so are most of the transient errors.
 
 ## Choosing a success
 

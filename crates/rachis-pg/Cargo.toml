@@ -21,7 +21,7 @@ all-features = true
 workspace = true
 
 [dependencies]
-rachis-api = { workspace = true }
+rachis-api = { workspace = true, features = ["sqlx"] }
 async-trait = { workspace = true }
 actix-web = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }

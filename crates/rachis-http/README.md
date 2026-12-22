@@ -14,10 +14,10 @@ Nothing is on by default.
 
 ```toml
 # actix-web
-rachis-http = { version = "0.3", features = ["actix", "server"] }
+rachis-http = { version = "0.4", features = ["actix", "server"] }
 
 # axum
-rachis-http = { version = "0.3", features = ["axum", "server"] }
+rachis-http = { version = "0.4", features = ["axum", "server"] }
 ```
 
 ## How it works

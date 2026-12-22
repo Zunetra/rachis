@@ -21,7 +21,8 @@ It gives every service the same responses, errors, limits and security headers, 
 | `mailtrap`, `termii`, `paystack`, `r2`, `local` | The provider of that name, and `providers` |
 | `pg` | `rachis::pg`: background jobs and idempotency keys |
 | `full` | `api`, `http`, `crypto`, `ratelimit` and `providers`. No framework, and no database driver |
-| `sqlx`, `argon2` | Turns that library's errors into a 500, so `?` works on them. `jwt` does the same for `jsonwebtoken` |
+| `sqlx` | Gives each database error the right status, so `?` works on them. Adds `DbError` and `DbResultExt` |
+| `argon2` | Turns `argon2` errors into a 500, so `?` works on them. `jwt` does the same for `jsonwebtoken` |
 | `openapi` | `utoipa::ToSchema` on the response and page types |
 | `api`, `http` | Those two without a framework, for writing your own adapter |
 
@@ -30,7 +31,7 @@ It gives every service the same responses, errors, limits and security headers, 
 ```toml
 [dependencies]
 actix-web = "4"
-rachis = { version = "0.3", features = ["actix", "server"] }
+rachis = { version = "0.4", features = ["actix", "server"] }
 ```
 
 ```rust,no_run
@@ -84,7 +85,7 @@ async fn main() -> std::io::Result<()> {
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-rachis = { version = "0.3", features = ["axum", "server"] }
+rachis = { version = "0.4", features = ["axum", "server"] }
 ```
 
 ```rust,no_run

@@ -8,6 +8,7 @@ The designs are in [PLAN.md](PLAN.md).
 - Move one concern per pull request: responses, then HTTP, then providers, then crypto.
 - Delete the app's own copy in the same pull request, so two versions never live side by side.
 - Keep the app's error codes. Clients depend on `code`.
+- With 0.4, `?` turns constraint failures into a 409 or 422 instead of a 500. Handle duplicates explicitly on sign-up and invites, so the answer never reveals who has an account.
 - Before moving password or token code, prove that an existing hash and an existing token still verify.
 - Never run `Log*` providers in production. `LogEmailProvider` writes reset codes to the logs, and `LogPaymentProvider` accepts every webhook signature.
 
@@ -40,6 +41,7 @@ Its sync, access rules and database code stay in Ofin.
 
 - [ ] Replace the error, response, crypto, rate limit and email files one at a time.
 - [ ] Keep the sales and payment error codes in Atlas.
+- [ ] With 0.4: delete its own `sqlx` mapping. `ALREADY_EXISTS` stays the same. `INVALID_REFERENCE` (400) becomes `REFERENCE_CONFLICT` (409), and `INVALID_VALUE` moves from 400 to 422, so update the clients and tests that use them.
 - [ ] With 0.2: `JwtKeys` for staff and shop sessions.
 - [ ] With 0.2: email delivery through `rachis-pg`. Today it sends while holding the database transaction open.
 
@@ -48,6 +50,7 @@ Its sync, access rules and database code stay in Ofin.
 It is the largest and is in active use, so it moves last, after the other three have proven the crates.
 
 - [ ] Start with the error and response types, keeping the OpenAPI output unchanged through the `openapi` feature.
+- [ ] With 0.4: replace its foreign key checks with `on_foreign_key`. On Postgres 18, `is_foreign_key_violation` misses deletes blocked by `ON DELETE RESTRICT`.
 - [ ] Then crypto, rate limiting, email, SMS and storage.
 - [ ] Keep its Paystack provider, which also covers subaccounts, settlements, refunds and transfers.
 - [ ] Keep its notification worker, which has quiet hours, push caps and wallet charges built in.
