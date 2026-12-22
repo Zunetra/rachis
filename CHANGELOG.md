@@ -9,6 +9,43 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+Release notes: [docs/releases/release-notes-v0.2.0.md](docs/releases/release-notes-v0.2.0.md)
+
+### Breaking
+
+- `StorageProvider` requires `get` and `delete`.
+- `StorageError` is an enum: `NotFound`, `InvalidKey` and `Provider`.
+- Every storage provider refuses unsafe keys: empty, absolute, containing `.`
+  or `..` segments, backslashes, colons or control characters.
+- `EmailProvider::send` and `NotificationProvider::send_sms` return a
+  `SendReceipt` with the provider's message id.
+- `HttpConfig` is built with `HttpConfig::new` instead of a struct literal.
+- `rachis`: the `jwt` feature also turns on `crypto`.
+
+### Added
+
+- `rachis-providers`: `LocalStorageProvider` behind `local`, with signed,
+  expiring links.
+- `rachis-http`: `RouteLimits`, for a route that needs its own body limit and
+  timeout. `serve`, `serve_until`, `shutdown_signal` and `init_tracing` behind
+  `server`.
+- `rachis-crypto`: `JwtKeys` behind `jwt`; `sign_webhook`, `verify_webhook`,
+  `hmac_sha256_hex`, `verify_hmac_sha256` and `verify_hmac_sha512` behind
+  `webhook`.
+- `rachis-api`: the `INVALID_TOKEN` code.
+
+### Changed
+
+- `ContentDisposition::header_value` strips backslashes and control characters,
+  and sends names with accents or other non-ASCII letters in encoded form.
+
+### Documentation
+
+- `docs/PLAN.md` holds the designs and build order for later versions, and
+  `docs/ADOPTION.md` the steps for moving each Zunetra backend.
+
 ## [0.1.0] - 2026-12-05
 
 Release notes: [docs/releases/release-notes-v0.1.0.md](docs/releases/release-notes-v0.1.0.md)
@@ -69,5 +106,6 @@ rachis = { version = "0.1", features = ["full"] }
 
 Minimum supported Rust version: 1.88.
 
-[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Zunetra/rachis/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Zunetra/rachis/releases/tag/v0.1.0

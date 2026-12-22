@@ -1,0 +1,167 @@
+# rachis plan
+
+How rachis grows from 0.1. A ticked box means the code is written; a version is finished when its "done when" list is ticked too.
+The README holds the short version; this file holds the designs and the build order.
+
+## What belongs in rachis
+
+Something is added when both are true:
+
+1. Two products need it, or one needs it now.
+2. It carries no product rules.
+
+These stay in each product, because they differ in every one: roles, permissions, tenant scoping, session tables, business schemas, Ofin's station sync and Amanu's recognition models.
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| 0.2 adds no new crates | A new crate name needs its own first publish and trusted publishing setup. JWT and webhook signing go in `rachis-crypto`, server startup goes in `rachis-http`, all behind features. |
+| 0.3 adds one crate, `rachis-pg` | Jobs and idempotency both need Postgres, and no other crate should pull in a database. |
+| Breaking changes land together in 0.2 | No product depends on rachis yet, so they cost nothing now. |
+| Apps own their migrations | Klassivox uses row level security and Atlas uses its own schema, so rachis documents the SQL and each app copies it into its own migration. |
+| Files stay in memory in 0.2 | Scans and evidence photos fit. Streaming waits until a product needs large video. |
+
+## 0.2: files, tokens, webhooks and startup
+
+### 1. File storage (`rachis-providers`)
+
+For Amanu's scans and Ofin's evidence.
+
+- [x] `StorageProvider::get(key)` returns the stored bytes.
+- [x] `StorageProvider::delete(key)` succeeds when the file is already gone, so a cleanup can run again safely.
+- [x] `StorageError` becomes an enum with `NotFound`, `InvalidKey` and `Provider`, so a missing file can be a 404.
+- [x] `ContentDisposition::header_value` also strips control characters from filenames, and encodes names with non-ASCII letters.
+- [x] `LocalStorageProvider`, feature `local`, for Ofin stations that work offline.
+  - Refuses keys that are empty, absolute or contain `..`.
+  - Writes to a temporary file, syncs it, then renames it, so a power cut never leaves half a file under a real key.
+  - Creates links to a route in the app, signed with HMAC and an expiry. The app calls `verify_link` before serving the file.
+
+**Tests:** save, read and delete for local and log storage; path traversal refused; expired or altered links refused; reading a missing file gives `NotFound`.
+
+### 2. Upload limits per route (`rachis-http`)
+
+`apply` puts one body limit and one timeout around the whole router, and a route inside cannot raise either. Large scans on slow connections need both raised.
+
+- [x] `RouteLimits { path, max_body_bytes, request_timeout }`, matched against axum's route pattern.
+- [x] `HttpConfig::new(max_body_bytes, request_timeout)`, then `.cors(..)` and `.route_limits(..)`. Later settings can then be added without breaking anyone.
+- [x] Every other route keeps the defaults.
+
+**Tests:** a large body passes on the raised route and gets 413 elsewhere; a slow request passes on the raised route and gets 408 elsewhere; nested routers match their full pattern.
+
+### 3. JWTs (`rachis-crypto`, feature `jwt`)
+
+Klassivox, Atlas and Ofin each sign their own.
+
+- [x] `JwtKeys` built from a secret, issuer and audience. Secrets under 32 bytes are refused.
+- [x] `sign(token_type, claims, ttl)` and `verify(token_type, token)`, generic over the app's own claims. rachis sets `iat`, `exp`, `iss`, `aud` and `typ`.
+- [x] `typ` is always checked, so one kind of token can never pass as another.
+- [x] Previous secrets still verify but never sign, so a secret can be rotated without signing everyone out.
+- [x] `verify_ignoring_expiry`, for Ofin's offline station sessions. The signature, issuer, audience and type are still checked.
+- [x] A bad token becomes a 401 `INVALID_TOKEN`. The existing `jwt` conversion in `rachis-api` treats it as a 500, so the umbrella feature must not route verification errors through it.
+
+**Tests:** round trip with custom claims; expired, wrong issuer, wrong audience, wrong type and altered tokens refused; rotation works; a short secret is refused.
+
+### 4. Webhook signing (`rachis-crypto`, feature `webhook`)
+
+Amanu sends signed webhooks and Ofin receives them. Paystack verification already works in `PaystackProvider`.
+
+- [x] `sign_webhook(secret, timestamp, body)` returns `t=<unix>,v1=<hex>`: HMAC-SHA256 over the timestamp, a dot and the raw body.
+- [x] `verify_webhook(secrets, header, body, now, tolerance)`, with five minutes as the suggested tolerance. It accepts several secrets for rotation.
+- [x] `verify_hmac_sha256` and `verify_hmac_sha512` for providers that sign only the body, such as Mailtrap and Paystack. `PaystackProvider` moves onto the shared version.
+
+**Tests:** a fixed known signature; altered body, old timestamp, wrong secret and malformed header refused; rotation works.
+
+### 5. Message ids (`rachis-providers`)
+
+Klassivox matches delivery reports to messages, but rachis drops the id.
+
+- [x] Email and SMS `send` return a `SendReceipt { provider_id: Option<String> }`.
+
+### 6. Startup and shutdown (`rachis-http`, feature `server`)
+
+- [x] `serve(listener, router)` finishes running requests on SIGINT or SIGTERM and supplies the caller's address to `ClientIp`.
+- [x] `shutdown_signal()` on its own, for apps that also stop background workers.
+- [x] `init_tracing(default_filter, json)`, where `RUST_LOG` overrides the filter.
+
+**Tests:** a request in progress when shutdown starts still gets its response.
+
+### 0.2 is done when
+
+- [x] The quickstart example uses the new pieces.
+- [x] The README, crate READMEs, changelog and release notes describe what shipped.
+- [ ] CI passes, including each feature on its own and Rust 1.88.
+- [ ] Amanu runs on it.
+
+## 0.3: jobs, idempotency and pages
+
+### 1. Background jobs (`rachis-pg`)
+
+Klassivox and Atlas each have a claim and retry loop. Amanu needs one for recognition jobs and webhook delivery.
+
+- [ ] `enqueue(conn, kind, payload, options)` runs in the caller's transaction, so a job exists only if the change that caused it was saved. Options are run time, attempt limit and a key that prevents duplicates.
+- [ ] Workers claim with `FOR UPDATE SKIP LOCKED` in a short transaction, then run the job outside it, so a slow provider never holds a lock.
+- [ ] A claim expires. If a worker dies, another picks the job up.
+- [ ] A worker can only finish a job while it still holds the claim.
+- [ ] Failures retry with exponential backoff and jitter, then become `dead` with the last error kept.
+- [ ] Workers stop claiming on shutdown and finish what they hold.
+
+Delivery is at least once, so every handler must be safe to run twice.
+
+Not covered: Klassivox's quiet hours, push caps and wallet charges stay in Klassivox. Ofin stations use SQLite, which has no `SKIP LOCKED`, so they keep their own outbox.
+
+**Tests, against real Postgres:** two workers never run one claim together; an expired claim is picked up; a worker that lost its claim cannot finish the job; rollback leaves no job; retries end in `dead`.
+
+### 2. Idempotency keys (`rachis-pg`)
+
+- [ ] Reads and checks the `Idempotency-Key` header, up to 200 characters.
+- [ ] Reserves the key inside the caller's transaction before the work starts, so two identical requests at once apply only once.
+- [ ] Stores the response in that same transaction and replays it for 24 hours.
+- [ ] The same key with a different body gets a 409 `IDEMPOTENCY_CONFLICT`.
+- [ ] Keys are scoped by a string the app chooses, such as an API key id.
+
+**Tests:** replay, two requests at once, changed body, expiry, and rollback freeing the key.
+
+### 3. Pages (`rachis-api`)
+
+- [ ] `Page<T> { items, next_cursor }` and `PageQuery { limit, cursor }`, with a default and a maximum limit.
+- [ ] `Page::from_rows` takes one row more than the limit to learn whether another page exists, with no count query.
+- [ ] Cursors are opaque text, and a bad one is a 400.
+
+### 0.3 is done when
+
+- [ ] CI runs the `rachis-pg` tests against a Postgres service.
+- [ ] `rachis-pg` is in the release workflow's crate list and set up for trusted publishing.
+- [ ] Amanu's webhook delivery runs on it.
+
+## 0.4: second factor
+
+Klassivox has this working. Ofin needs it because its step-up check always refuses.
+
+- [ ] `rachis-crypto`, feature `totp`: secrets, `otpauth://` links, and verification that allows one step of clock drift and refuses a reused code.
+- [ ] Recovery codes: generate, normalise and hash.
+- [ ] `rachis-crypto`, feature `seal`: ChaCha20-Poly1305 encryption for stored secrets, with a key id so keys can be rotated.
+- [ ] The app supplies the key derivation labels, so Klassivox can keep reading the secrets it has already stored.
+
+Each app still decides which actions need a second factor and stores its own rows.
+
+**Tests:** the RFC 6238 test values, reuse refused, drift limits, altered ciphertext refused, and a secret sealed by Klassivox's current code opens.
+
+## Not scheduled
+
+| Idea | Waiting for |
+| --- | --- |
+| actix-web adapter | A product that uses actix-web |
+| Streaming uploads and downloads | Files too large to hold in memory |
+| Paystack subaccounts, refunds and transfers | A second product that needs them; only Klassivox does today |
+| Push notifications | A second product that needs them |
+
+## Build order
+
+| Step | Work | Unblocks |
+| --- | --- | --- |
+| 1 | 0.2 file storage and route limits | Amanu intake, Ofin evidence |
+| 2 | 0.2 JWTs and webhook signing | Amanu webhooks, Ofin sessions |
+| 3 | 0.2 message ids, startup and shutdown, then release | Moving Amanu onto rachis |
+| 4 | 0.3 jobs, idempotency and pages, then release | Amanu recognition jobs and webhook delivery |
+| 5 | 0.4 second factor, then release | Ofin's sensitive cases |

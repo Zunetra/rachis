@@ -1,12 +1,14 @@
 //! SMS transport.
 
+use crate::SendReceipt;
+
 // === NotificationProvider
 
 /// Sends an SMS.
 #[async_trait::async_trait]
 pub trait NotificationProvider: Send + Sync {
     /// Sends `message` to `to_phone`.
-    async fn send_sms(&self, to_phone: &str, message: &str) -> Result<(), NotificationError>;
+    async fn send_sms(&self, to_phone: &str, message: &str) -> Result<SendReceipt, NotificationError>;
 }
 
 /// The SMS could not be sent.
@@ -22,9 +24,9 @@ pub struct LogNotificationProvider;
 
 #[async_trait::async_trait]
 impl NotificationProvider for LogNotificationProvider {
-    async fn send_sms(&self, to_phone: &str, message: &str) -> Result<(), NotificationError> {
+    async fn send_sms(&self, to_phone: &str, message: &str) -> Result<SendReceipt, NotificationError> {
         tracing::info!(to_phone, message, "LogNotificationProvider: SMS not sent, logged instead");
-        return Ok(());
+        return Ok(SendReceipt::default());
     }
 }
 
@@ -35,7 +37,7 @@ pub use termii::TermiiProvider;
 
 #[cfg(feature = "termii")]
 mod termii {
-    use super::{NotificationError, NotificationProvider};
+    use super::{NotificationError, NotificationProvider, SendReceipt};
 
     const SEND_ENDPOINT: &str = "https://api.ng.termii.com/api/sms/send";
 
@@ -63,7 +65,7 @@ mod termii {
 
     #[async_trait::async_trait]
     impl NotificationProvider for TermiiProvider {
-        async fn send_sms(&self, to_phone: &str, message: &str) -> Result<(), NotificationError> {
+        async fn send_sms(&self, to_phone: &str, message: &str) -> Result<SendReceipt, NotificationError> {
             let response = self
                 .client
                 .post(SEND_ENDPOINT)
@@ -94,7 +96,7 @@ mod termii {
                     parsed.message.unwrap_or_else(|| "Termii did not return a message_id".to_string()),
                 ));
             }
-            return Ok(());
+            return Ok(SendReceipt { provider_id: parsed.message_id });
         }
     }
 

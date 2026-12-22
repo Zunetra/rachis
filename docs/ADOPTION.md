@@ -1,0 +1,53 @@
+# Adopting rachis
+
+How each Zunetra backend moves onto rachis, easiest first. No product uses it yet.
+Planned features named here are described in [PLAN.md](PLAN.md).
+
+## Rules for every move
+
+- Move one concern per pull request: responses, then HTTP, then providers, then crypto.
+- Delete the app's own copy in the same pull request, so two versions never live side by side.
+- Keep the app's error codes. Clients depend on `code`.
+- Before moving password or token code, prove that an existing hash and an existing token still verify.
+- Never run `Log*` providers in production. `LogEmailProvider` writes reset codes to the logs, and `LogPaymentProvider` accepts every webhook signature.
+
+## 1. Amanu
+
+It has only a health route, so almost nothing can break.
+
+- [ ] Replace `src/error.rs` and `src/response.rs` with `rachis::api`. Errors change from `{ error }` to `{ message, success, code? }`.
+- [ ] Wrap the router with `rachis::http::apply`.
+- [ ] Change `/health` from plain text to the envelope, and update its test.
+- [ ] Build API keys on `opaque_token`, `hash_token` and `token_prefix`.
+- [ ] With 0.2: scan storage, upload limits and webhook signing.
+- [ ] After 0.3: recognition jobs and webhook delivery.
+
+## 2. Ofin
+
+Success and error bodies already have the same basic shape.
+
+- [ ] Replace `src/error.rs` and `src/response.rs`. The constructors differ slightly: `ApiError::NotFound(..)` becomes `ApiError::not_found(..)`, and `Internal(..)` becomes `ApiError::internal(..)`.
+- [ ] Replace `src/hardening.rs` with `apply`. Framework errors, such as an unknown route, become JSON, and responses gain a request id.
+- [ ] Replace `src/rate_limit.rs`. National can use Redis; stations stay in memory.
+- [ ] Replace `src/email.rs`, with Mailtrap on national.
+- [ ] With 0.2: evidence storage, local on stations and R2 on national, and `JwtKeys`.
+- [ ] After 0.4: step-up authentication.
+- [ ] Last: replace `src/crypto.rs`, once existing password hashes are proven to verify.
+
+Its sync, access rules and database code stay in Ofin.
+
+## 3. Atlas
+
+- [ ] Replace the error, response, crypto, rate limit and email files one at a time.
+- [ ] Keep the sales and payment error codes in Atlas.
+- [ ] With 0.2: `JwtKeys` for staff and shop sessions.
+- [ ] After 0.3: email delivery through `rachis-pg`. Today it sends while holding the database transaction open.
+
+## 4. Klassivox
+
+It is the largest and is in active use, so it moves last, after the other three have proven the crates.
+
+- [ ] Start with the error and response types, keeping the OpenAPI output unchanged through the `openapi` feature.
+- [ ] Then crypto, rate limiting, email, SMS and storage.
+- [ ] Keep its Paystack provider, which also covers subaccounts, settlements, refunds and transfers.
+- [ ] Keep its notification worker, which has quiet hours, push caps and wallet charges built in.

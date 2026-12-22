@@ -7,14 +7,19 @@
 //! The `Log*` providers write OTP codes and message bodies to the logs. Refuse them in
 //! production when building app state; that check is app policy, so it lives in the app.
 //!
-//! Concrete providers sit behind features: `mailtrap`, `termii`, `paystack` and `r2`.
+//! Concrete providers sit behind features: `mailtrap`, `termii`, `paystack`, `r2` and
+//! `local`.
 
 pub mod email;
 pub mod payment;
+mod receipt;
 pub mod sms;
 pub mod storage;
 
 pub use email::{EmailError, EmailProvider, LogEmailProvider};
 pub use payment::{LogPaymentProvider, PaymentError, PaymentInit, PaymentProvider};
+pub use receipt::SendReceipt;
 pub use sms::{LogNotificationProvider, NotificationError, NotificationProvider};
 pub use storage::{ContentDisposition, LogStorageProvider, StorageError, StorageProvider};
+#[cfg(feature = "local")]
+pub use storage::{LinkError, LinkQuery, LocalStorageProvider};

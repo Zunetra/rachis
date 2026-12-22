@@ -1,12 +1,14 @@
 //! Email transport.
 
+use crate::SendReceipt;
+
 // === EmailProvider
 
 /// Sends a plain-text email.
 #[async_trait::async_trait]
 pub trait EmailProvider: Send + Sync {
     /// Sends `body` to `to`.
-    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), EmailError>;
+    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<SendReceipt, EmailError>;
 }
 
 /// The email could not be sent.
@@ -22,9 +24,9 @@ pub struct LogEmailProvider;
 
 #[async_trait::async_trait]
 impl EmailProvider for LogEmailProvider {
-    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), EmailError> {
+    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<SendReceipt, EmailError> {
         tracing::info!(to, subject, body, "LogEmailProvider: email not sent, logged instead");
-        return Ok(());
+        return Ok(SendReceipt::default());
     }
 }
 
@@ -37,7 +39,7 @@ pub use mailtrap::MailtrapProvider;
 mod mailtrap {
     use uuid::Uuid;
 
-    use super::{EmailError, EmailProvider};
+    use super::{EmailError, EmailProvider, SendReceipt};
 
     const SANDBOX_ENDPOINT: &str = "https://sandbox.api.mailtrap.io/api/send";
     const LIVE_ENDPOINT: &str = "https://send.api.mailtrap.io/api/send";
@@ -95,7 +97,7 @@ mod mailtrap {
 
     #[async_trait::async_trait]
     impl EmailProvider for MailtrapProvider {
-        async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), EmailError> {
+        async fn send(&self, to: &str, subject: &str, body: &str) -> Result<SendReceipt, EmailError> {
             let message_id = self.message_id();
             let mut payload = serde_json::json!({
                 "from": { "email": self.from_email, "name": self.from_name },
@@ -124,15 +126,23 @@ mod mailtrap {
                 return Err(EmailError(format!("Mailtrap returned HTTP {}: {}", status, detail)));
             }
 
+            // Mailtrap has already accepted the message, so an unreadable answer only loses tracking.
+            let answer = response.json::<serde_json::Value>().await.unwrap_or_default();
+            let provider_id = first_message_id(&answer);
+
             // The body is never logged: it is usually an OTP or reset code.
             tracing::info!(message_id, to, subject, "Email sent through Mailtrap");
-            return Ok(());
+            return Ok(SendReceipt { provider_id });
         }
+    }
+
+    fn first_message_id(answer: &serde_json::Value) -> Option<String> {
+        return answer.get("message_ids")?.get(0)?.as_str().map(str::to_string);
     }
 
     #[cfg(test)]
     mod tests {
-        use super::MailtrapProvider;
+        use super::{MailtrapProvider, first_message_id};
 
         fn provider(inbox_id: Option<&str>) -> MailtrapProvider {
             return MailtrapProvider::new("t".into(), "no-reply@example.com".into(), "Example".into(), inbox_id);
@@ -143,6 +153,13 @@ mod mailtrap {
             let sandbox = provider(Some("1234567"));
             assert!(sandbox.is_sandbox());
             assert_eq!(sandbox.endpoint, "https://sandbox.api.mailtrap.io/api/send/1234567");
+        }
+
+        #[test]
+        fn the_message_id_is_read_when_there_is_one() {
+            let answer = serde_json::json!({ "success": true, "message_ids": ["0c7fd939"] });
+            assert_eq!(first_message_id(&answer).as_deref(), Some("0c7fd939"));
+            assert_eq!(first_message_id(&serde_json::Value::Null), None);
         }
 
         #[test]

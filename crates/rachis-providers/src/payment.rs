@@ -69,9 +69,6 @@ pub use paystack::PaystackProvider;
 
 #[cfg(feature = "paystack")]
 mod paystack {
-    use hmac::{Hmac, Mac};
-    use sha2::Sha512;
-
     use super::{PaymentError, PaymentInit, PaymentProvider};
 
     const INITIALIZE_ENDPOINT: &str = "https://api.paystack.co/transaction/initialize";
@@ -145,30 +142,10 @@ mod paystack {
             });
         }
 
-        // HMAC-SHA512 of the raw body; `verify_slice` compares in constant time.
+        // HMAC-SHA512 of the raw body.
         fn verify_webhook_signature(&self, body: &[u8], signature: &str) -> bool {
-            let Some(signature_bytes) = decode_hex(signature) else {
-                return false;
-            };
-            let Ok(mut mac) = Hmac::<Sha512>::new_from_slice(self.secret_key.as_bytes()) else {
-                return false;
-            };
-            mac.update(body);
-            return mac.verify_slice(&signature_bytes).is_ok();
+            return rachis_crypto::verify_hmac_sha512(&self.secret_key, body, signature);
         }
-    }
-
-    fn decode_hex(input: &str) -> Option<Vec<u8>> {
-        if !input.len().is_multiple_of(2) {
-            return None;
-        }
-        let mut out = Vec::with_capacity(input.len() / 2);
-        for chunk in input.as_bytes().chunks(2) {
-            let hi = (chunk[0] as char).to_digit(16)?;
-            let lo = (chunk[1] as char).to_digit(16)?;
-            out.push(((hi << 4) | lo) as u8);
-        }
-        return Some(out);
     }
 
     #[cfg(test)]

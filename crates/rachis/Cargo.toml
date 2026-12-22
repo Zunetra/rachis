@@ -23,7 +23,7 @@ workspace = true
 [dependencies]
 rachis-api = { workspace = true, optional = true }
 rachis-http = { workspace = true, optional = true }
-rachis-crypto = { workspace = true, optional = true }
+rachis-crypto = { workspace = true, optional = true, features = ["api"] }
 rachis-ratelimit = { workspace = true, optional = true }
 rachis-providers = { workspace = true, optional = true }
 
@@ -42,19 +42,22 @@ axum = ["rachis-api?/axum", "rachis-http?/axum"]
 # Pass-through features.
 sqlx = ["api", "rachis-api/sqlx"]
 argon2 = ["api", "rachis-api/argon2"]
-jwt = ["api", "rachis-api/jwt"]
+jwt = ["api", "crypto", "rachis-api/jwt", "rachis-crypto/jwt"]
+webhook = ["crypto", "rachis-crypto/webhook"]
+server = ["http", "axum", "rachis-http/server"]
 openapi = ["api", "rachis-api/openapi"]
 redis = ["ratelimit", "rachis-ratelimit/redis"]
 mailtrap = ["providers", "rachis-providers/mailtrap"]
 termii = ["providers", "rachis-providers/termii"]
 paystack = ["providers", "rachis-providers/paystack"]
 r2 = ["providers", "rachis-providers/r2"]
+local = ["providers", "rachis-providers/local"]
 
 [dev-dependencies]
-axum = { workspace = true, features = ["json", "tokio", "http1"] }
+axum = { workspace = true, features = ["json", "tokio", "http1", "query"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
 serde = { workspace = true }
 
 [[example]]
 name = "quickstart"
-required-features = ["full"]
+required-features = ["full", "jwt", "local", "server", "webhook"]

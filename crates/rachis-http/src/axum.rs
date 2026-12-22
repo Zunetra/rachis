@@ -5,21 +5,21 @@
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::Router;
-use axum::body::to_bytes;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRef, FromRequestParts};
-use axum::http::header::{self, HeaderName, USER_AGENT};
+use axum::body::{Body, to_bytes};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRef, FromRequestParts, MatchedPath, Request, State};
+use axum::http::header::{self, CONTENT_LENGTH, HeaderName, USER_AGENT};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
-use axum::middleware::map_response;
+use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
+use http_body_util::Limited;
 use rachis_api::ApiError;
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
-use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::config::{CORS_BASE_HEADERS, CORS_MAX_AGE, CORS_METHODS, SECURITY_HEADERS};
@@ -30,8 +30,8 @@ use crate::{CLIENT_TYPE_HEADER, ClientIp, ClientType, CorsConfig, HttpConfig, Pr
 
 /// Applies the standard middleware stack to a router.
 ///
-/// Outermost first: request id, tracing span, CORS, error body rewrite, timeout,
-/// body limits, then `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`
+/// Outermost first: request id, tracing span, CORS, error body rewrite, timeout and
+/// body limit (a route named in [`RouteLimits`](crate::RouteLimits) gets its own), then `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`
 /// and `X-Frame-Options: DENY` on any response that does not set them.
 pub fn apply<S>(router: Router<S>, config: &HttpConfig) -> Router<S>
 where
@@ -47,9 +47,9 @@ where
         ));
     }
     let mut router = router
-        .layer(DefaultBodyLimit::max(config.max_body_bytes))
-        .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, config.request_timeout))
+        // axum's own 2 MB default would otherwise cap a route whose limit is higher.
+        .layer(DefaultBodyLimit::disable())
+        .layer(from_fn_with_state(Arc::new(config.clone()), enforce_limits))
         .layer(map_response(rewrite_error_body));
 
     if let Some(cors) = &config.cors {
@@ -63,6 +63,24 @@ where
             tracing::info_span!("request", method = %request.method(), path = %request.uri().path(), request_id)
         }))
         .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid));
+}
+
+// Checks the declared length first, then counts what actually arrives, because a chunked body declares none.
+async fn enforce_limits(State(config): State<Arc<HttpConfig>>, request: Request, next: Next) -> Response {
+    let matched_path = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    let (max_body_bytes, request_timeout) = config.limits_for(matched_path);
+
+    let declared =
+        request.headers().get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > max_body_bytes as u64) {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "length limit exceeded").into_response();
+    }
+
+    let request = request.map(|body| Body::new(Limited::new(body, max_body_bytes)));
+    return match tokio::time::timeout(request_timeout, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
 }
 
 fn cors_layer(cors: &CorsConfig) -> CorsLayer {

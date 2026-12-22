@@ -22,14 +22,14 @@ A rachis is the spine of a grain head, the axis every grain hangs from. This rep
 
 It started inside Zunetra, where the drift was already real. Klassivox answers errors with `{ message, success, code?, data? }` while Amanu answers with `{ error }`, so a client written for one cannot read the other.
 
-**Status: 0.1.0, published** to crates.io, with the `v0.1.0` tag and GitHub release. Every crate below is implemented and tested. Klassivox and Amanu have not moved onto it yet.
+**Status: 0.2.0.** 0.1.0 is on crates.io; [CHANGELOG.md](CHANGELOG.md) lists what 0.2.0 changes, including the breaking parts. No product runs on it yet: Klassivox, Atlas, Ofin and Amanu each still have their own copies. The order they move in is in [docs/ADOPTION.md](docs/ADOPTION.md).
 
 ## 🔌 Framework support
 
 | Framework | Status |
 | --- | --- |
 | axum | Supported, through the default `axum` feature |
-| actix-web | Planned, as an `actix` feature built on the same core |
+| actix-web | Possible as an `actix` feature on the same core, once a product needs it |
 
 The core of `rachis-api` and `rachis-http` has no framework dependency, so actix-web support means adding a second adapter (`ResponseError` and `Responder` impls, an actix middleware set, `FromRequest` extractors) rather than rewriting anything. The aim is the same wire shapes and the same tests passing under both frameworks.
 
@@ -39,10 +39,10 @@ The core of `rachis-api` and `rachis-http` has no framework dependency, so actix
 | --- | --- |
 | `rachis` | Umbrella: re-exports the rest behind features (`api` and `http` by default, `full` for all) |
 | `rachis-api` | `ApiError` (every 4xx and 5xx), `ApiResponse` and `ApiEnvelope` (every 2xx), `ApiRedirect` (every 3xx) |
-| `rachis-http` | `apply` middleware stack, `ClientIp`, `ClientType`, `user_agent`, `cookies` |
-| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes |
+| `rachis-http` | `apply` middleware stack, `ClientIp`, `ClientType`, `user_agent`, `cookies`, `serve`, `init_tracing` |
+| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes, `JwtKeys`, webhook signatures |
 | `rachis-ratelimit` | `RateLimiter` trait, `MemoryRateLimiter`, `RedisRateLimiter`, `enforce` |
-| `rachis-providers` | Email, SMS, payment and storage traits, `Log*` dev providers, Mailtrap, Termii, Paystack, R2 |
+| `rachis-providers` | Email, SMS, payment and storage traits, `Log*` dev providers, Mailtrap, Termii, Paystack, R2, local disk |
 
 ## ✨ Features by concern
 
@@ -84,13 +84,14 @@ rachis/
       src/codes.rs            the stable codes rachis itself sets
     rachis-http/
       src/axum.rs             apply, user_agent (the axum adapter)
-      src/config.rs           HttpConfig, CorsConfig
+      src/config.rs           HttpConfig, CorsConfig, RouteLimits
       src/client.rs           ClientIp, ProxyTrust, ClientType, truncate_user_agent
       src/cookies.rs          set_cookie, clear_cookie, read_cookie
       src/errors.rs           body rewrite for framework errors
-    rachis-crypto/            secret.rs, token.rs, random.rs
+      src/server.rs           serve, shutdown_signal, init_tracing
+    rachis-crypto/            secret.rs, token.rs, random.rs, jwt.rs, webhook.rs
     rachis-ratelimit/         one file: trait, memory and Redis backends, enforce
-    rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs
+    rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs, storage/local.rs
   .github/workflows/ci.yml    fmt, clippy and tests on every push and pull request
 ```
 
@@ -104,7 +105,7 @@ rachis/
 git clone git@github.com:Zunetra/rachis.git
 cd rachis
 cargo test --workspace --all-features
-cargo run -p rachis --example quickstart --features full
+cargo run -p rachis --example quickstart --features full,jwt,local,server,webhook
 ```
 
 In another terminal:
@@ -129,7 +130,7 @@ Add the umbrella crate from crates.io, with the features you use:
 
 ```toml
 [dependencies]
-rachis = { version = "0.1", features = ["full", "sqlx", "redis"] }
+rachis = { version = "0.2", features = ["full", "sqlx", "redis"] }
 ```
 
 Handlers return `ApiError` for every failure and an `ApiResponse` or `ApiEnvelope` on success:
@@ -147,14 +148,16 @@ async fn create_student() -> Result<ApiResponse<Student>, ApiError> {
 Wrap the router once:
 
 ```rust
-let app = rachis::http::apply(routes, &HttpConfig {
-    max_body_bytes: 10 * 1024 * 1024,
-    request_timeout: Duration::from_secs(30),
-    cors: Some(CorsConfig {
+let config = HttpConfig::new(1024 * 1024, Duration::from_secs(30))
+    .cors(CorsConfig {
         allowed_origins: vec!["https://app.example.com".into()],
         extra_allowed_headers: vec!["x-step-up-token".into()], // plain strings; invalid names are skipped
-    }),
-});
+    })
+    // The full route pattern, including any prefix it is nested under.
+    .route_limits(RouteLimits::new("/api/v1/scans", 25 * 1024 * 1024, Duration::from_secs(120)));
+
+let app = rachis::http::apply(routes, &config);
+rachis::http::serve(listener, app).await?; // `server` feature: finishes running requests on SIGTERM
 ```
 
 `ClientIp` reads `ProxyTrust` from your state, so add `impl FromRef<AppState> for ProxyTrust`. See [`crates/rachis/examples/quickstart.rs`](crates/rachis/examples/quickstart.rs) for the whole wiring.
@@ -170,10 +173,13 @@ let app = rachis::http::apply(routes, &HttpConfig {
 | `providers` | `rachis::providers` |
 | `axum` (default) | the axum adapter for `api` and `http`: `IntoResponse`, `apply`, extractors, `HeaderMap` cookie helpers |
 | `full` | all five modules plus `axum` |
-| `sqlx`, `argon2`, `jwt` | `From` conversions into `ApiError` |
+| `sqlx`, `argon2` | `From` conversions into `ApiError` |
+| `jwt` | `JwtKeys`, plus a `From` conversion for `jsonwebtoken` errors. Turns on `crypto` |
+| `webhook` | `sign_webhook`, `verify_webhook` and plain HMAC checks. Turns on `crypto` |
+| `server` | `serve`, `serve_until`, `shutdown_signal` and `init_tracing` |
 | `openapi` | `utoipa::ToSchema` on `ErrorBody` and `ApiEnvelope` |
 | `redis` | `RedisRateLimiter` |
-| `mailtrap`, `termii`, `paystack`, `r2` | the matching concrete provider |
+| `mailtrap`, `termii`, `paystack`, `r2`, `local` | the matching concrete provider |
 
 ## 🏗️ Architecture
 
@@ -203,9 +209,25 @@ The middleware order, outermost first: request id, tracing span, CORS, error bod
 
 ## 🛠️ Planned
 
-- Move Amanu, then Klassivox, onto v0.1.0.
-- An actix-web adapter alongside axum, built on the same core.
-- `JwtKeys`, once a second app needs JWTs.
+None of this is built yet. Designs, tests and build order are in [docs/PLAN.md](docs/PLAN.md).
+
+| Version | Adds |
+| --- | --- |
+| 0.3 | Background jobs with retries, idempotency keys, cursor pages |
+| 0.4 | Authenticator codes, recovery codes, encryption for stored secrets |
+
+## 🎯 What belongs here
+
+Something is added when two products need it, or one needs it now, and it carries no product rules.
+
+Roles, permissions, tenant scoping, session tables and business schemas stay in each product.
+
+## 🚧 Current limits
+
+- Stored files are held in memory while they are saved or read, so very large files are not a good fit yet.
+- `LocalStorageProvider` does not keep a file's content type. The app stores it with its own record.
+- `PaymentProvider` starts a checkout and verifies webhooks. It has no refunds, transfers or subaccounts.
+- `Log*` providers are for development only. `LogEmailProvider` logs whole messages, including reset codes, and `LogPaymentProvider` accepts every webhook signature.
 
 ## 🧩 Conventions
 

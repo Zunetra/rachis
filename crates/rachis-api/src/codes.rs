@@ -2,6 +2,8 @@
 
 /// Every login failure, whichever field was wrong.
 pub const INVALID_CREDENTIALS: &str = "INVALID_CREDENTIALS";
+/// A session or other signed token is expired, altered or not for this use.
+pub const INVALID_TOKEN: &str = "INVALID_TOKEN";
 /// A rate limit was exceeded.
 pub const RATE_LIMITED: &str = "RATE_LIMITED";
 /// One or more form fields failed validation; see `fields`.

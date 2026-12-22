@@ -28,16 +28,20 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
-hmac = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
+rachis-crypto = { workspace = true, optional = true, features = ["webhook"] }
+tokio = { workspace = true, optional = true, features = ["rt"] }
 aws-sdk-s3 = { workspace = true, optional = true }
 
 [dev-dependencies]
+hmac = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
+uuid = { workspace = true }
 
 [features]
 default = []
 mailtrap = ["dep:reqwest", "dep:serde_json", "dep:uuid"]
 termii = ["dep:reqwest", "dep:serde", "dep:serde_json"]
-paystack = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:hmac", "dep:sha2"]
+paystack = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:rachis-crypto"]
 r2 = ["dep:aws-sdk-s3"]
+local = ["dep:rachis-crypto", "dep:serde", "dep:tokio", "dep:uuid"]

@@ -9,16 +9,14 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use rachis_http::cookies::{CookieOptions, clear_cookie, read_cookie, set_cookie};
-use rachis_http::{ClientIp, ClientType, CorsConfig, HttpConfig, ProxyTrust, apply};
+use rachis_http::{ClientIp, ClientType, CorsConfig, HttpConfig, ProxyTrust, RouteLimits, apply};
 use serde_json::Value;
 use tower::ServiceExt;
 
 fn config() -> HttpConfig {
-    return HttpConfig {
-        max_body_bytes: 16,
-        request_timeout: Duration::from_millis(50),
-        cors: Some(CorsConfig { allowed_origins: vec!["https://app.test".into()], extra_allowed_headers: vec![] }),
-    };
+    return HttpConfig::new(16, Duration::from_millis(50))
+        .cors(CorsConfig { allowed_origins: vec!["https://app.test".into()], extra_allowed_headers: vec![] })
+        .route_limits(RouteLimits::new("/api/uploads/{id}", 4 * 1024 * 1024, Duration::from_secs(5)));
 }
 
 fn app(trust: bool) -> Router {
@@ -33,6 +31,17 @@ fn app(trust: bool) -> Router {
                 "late"
             }),
         )
+        .nest(
+            "/api",
+            Router::new().route(
+                "/uploads/{id}",
+                post(|body: String| async move {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    body.len().to_string()
+                }),
+            ),
+        )
+        .route("/ignores-body", post(|| async { "ok" }))
         .route("/ip", get(|ClientIp(ip): ClientIp| async move { ip }))
         .route("/client", get(|client: ClientType| async move { format!("{:?}", client) }))
         .with_state(ProxyTrust(trust));
@@ -88,6 +97,30 @@ async fn oversized_body_is_a_json_413() {
     let response = send(app(false), request).await;
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(json(response).await["code"], "PAYLOAD_TOO_LARGE");
+}
+
+#[tokio::test]
+async fn a_declared_length_over_the_limit_is_refused_before_the_handler() {
+    let request =
+        Request::post("/ignores-body").header(header::CONTENT_LENGTH, "64").body(Body::from("x".repeat(64))).unwrap();
+    let response = send(app(false), request).await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(json(response).await["code"], "PAYLOAD_TOO_LARGE");
+}
+
+// 3 MB also proves that axum's own 2 MB default is out of the way.
+#[tokio::test]
+async fn a_nested_route_can_raise_both_limits() {
+    let request = Request::post("/api/uploads/7").body(Body::from("x".repeat(3 * 1024 * 1024))).unwrap();
+    let response = send(app(false), request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(to_bytes(response.into_body(), 64).await.unwrap(), "3145728");
+}
+
+#[tokio::test]
+async fn a_raised_route_still_has_a_limit() {
+    let request = Request::post("/api/uploads/7").body(Body::from("x".repeat(5 * 1024 * 1024))).unwrap();
+    assert_eq!(send(app(false), request).await.status(), StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 #[tokio::test]

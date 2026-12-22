@@ -6,10 +6,19 @@ use std::sync::Mutex;
 // === StorageProvider
 
 /// Stores files and hands out short-lived download links.
+///
+/// Keys are relative paths such as `cases/42/scan.jpg`. Every provider refuses the same
+/// unsafe ones with [`StorageError::InvalidKey`], so a key that works in development works everywhere.
 #[async_trait::async_trait]
 pub trait StorageProvider: Send + Sync {
-    /// Stores `bytes` under `key`.
+    /// Stores `bytes` under `key`, replacing any file already there.
     async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), StorageError>;
+
+    /// Reads a stored file back.
+    async fn get(&self, key: &str) -> Result<Vec<u8>, StorageError>;
+
+    /// Removes a file. A missing file is a success, so a cleanup that failed halfway can run again.
+    async fn delete(&self, key: &str) -> Result<(), StorageError>;
 
     /// A short-lived URL for `key`, shown in the browser or downloaded depending on `disposition`.
     async fn presigned_url(
@@ -30,20 +39,71 @@ pub enum ContentDisposition {
 }
 
 impl ContentDisposition {
-    /// The `Content-Disposition` header value, with quotes stripped from the filename.
-    pub fn header_value(self, filename: &str) -> String {
-        let kind = match self {
+    /// The value's name in the header: `inline` or `attachment`.
+    pub fn as_str(self) -> &'static str {
+        return match self {
             ContentDisposition::Inline => "inline",
             ContentDisposition::Attachment => "attachment",
         };
-        return format!("{}; filename=\"{}\"", kind, filename.replace('"', ""));
+    }
+
+    /// The `Content-Disposition` header value, without the quotes, backslashes and control
+    /// characters that could break out of the filename.
+    ///
+    /// Headers are ASCII, so a name such as `Ṣadé.pdf` is also sent in its encoded form.
+    pub fn header_value(self, filename: &str) -> String {
+        let clean: String = filename.chars().filter(|c| !matches!(c, '"' | '\\') && !c.is_control()).collect();
+        if clean.is_ascii() {
+            return format!("{}; filename=\"{}\"", self.as_str(), clean);
+        }
+        let fallback: String = clean.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
+        return format!(
+            "{}; filename=\"{}\"; filename*=UTF-8''{}",
+            self.as_str(),
+            fallback,
+            percent_encode(&clean, false)
+        );
     }
 }
 
-/// The storage provider failed.
+/// Why a storage call failed.
 #[derive(Debug, thiserror::Error)]
-#[error("storage provider failed: {0}")]
-pub struct StorageError(pub String);
+pub enum StorageError {
+    /// Nothing is stored under this key.
+    #[error("no stored file at {0}")]
+    NotFound(String),
+    /// The key is empty, absolute, contains `..` or uses a character that is unsafe on some disk.
+    #[error("invalid storage key {0:?}")]
+    InvalidKey(String),
+    /// The provider itself failed.
+    #[error("storage provider failed: {0}")]
+    Provider(String),
+}
+
+// === Keys
+
+// Backslashes and colons are refused because Windows reads them as separators and drives.
+fn validate_key(key: &str) -> Result<(), StorageError> {
+    let safe_characters = !key.chars().any(|c| matches!(c, '\\' | ':') || c.is_control());
+    let safe_segments = key.split('/').all(|segment| !matches!(segment, "" | "." | ".."));
+    if safe_characters && safe_segments {
+        return Ok(());
+    }
+    return Err(StorageError::InvalidKey(key.to_string()));
+}
+
+fn percent_encode(text: &str, keep_slashes: bool) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+        if unreserved || (keep_slashes && byte == b'/') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    return encoded;
+}
 
 // === LogStorageProvider
 
@@ -63,8 +123,21 @@ impl LogStorageProvider {
 #[async_trait::async_trait]
 impl StorageProvider for LogStorageProvider {
     async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), StorageError> {
+        validate_key(key)?;
         tracing::info!(key, content_type, size = bytes.len(), "LogStorageProvider: no real upload performed");
-        self.uploads.lock().map_err(|_| StorageError("lock poisoned".to_string()))?.insert(key.to_string(), bytes);
+        self.uploads.lock().map_err(|_| lock_poisoned())?.insert(key.to_string(), bytes);
+        return Ok(());
+    }
+
+    async fn get(&self, key: &str) -> Result<Vec<u8>, StorageError> {
+        validate_key(key)?;
+        let uploads = self.uploads.lock().map_err(|_| lock_poisoned())?;
+        return uploads.get(key).cloned().ok_or_else(|| StorageError::NotFound(key.to_string()));
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StorageError> {
+        validate_key(key)?;
+        self.uploads.lock().map_err(|_| lock_poisoned())?.remove(key);
         return Ok(());
     }
 
@@ -74,6 +147,7 @@ impl StorageProvider for LogStorageProvider {
         disposition: ContentDisposition,
         _original_filename: &str,
     ) -> Result<String, StorageError> {
+        validate_key(key)?;
         let kind = match disposition {
             ContentDisposition::Inline => "preview",
             ContentDisposition::Attachment => "download",
@@ -81,6 +155,17 @@ impl StorageProvider for LogStorageProvider {
         return Ok(format!("https://storage.test/{}/{}", kind, key));
     }
 }
+
+fn lock_poisoned() -> StorageError {
+    return StorageError::Provider("lock poisoned".to_string());
+}
+
+// === LocalStorageProvider
+
+#[cfg(feature = "local")]
+mod local;
+#[cfg(feature = "local")]
+pub use local::{LinkError, LinkQuery, LocalStorageProvider};
 
 // === R2Provider
 
@@ -96,7 +181,7 @@ mod r2 {
     use aws_sdk_s3::presigning::PresigningConfig;
     use aws_sdk_s3::primitives::ByteStream;
 
-    use super::{ContentDisposition, StorageError, StorageProvider};
+    use super::{ContentDisposition, StorageError, StorageProvider, validate_key};
 
     const PRESIGNED_URL_TTL: Duration = Duration::from_secs(300);
 
@@ -124,6 +209,7 @@ mod r2 {
     #[async_trait::async_trait]
     impl StorageProvider for R2Provider {
         async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), StorageError> {
+            validate_key(key)?;
             self.client
                 .put_object()
                 .bucket(&self.bucket)
@@ -132,7 +218,32 @@ mod r2 {
                 .body(ByteStream::from(bytes))
                 .send()
                 .await
-                .map_err(|err| StorageError(err.to_string()))?;
+                .map_err(|err| StorageError::Provider(err.to_string()))?;
+            return Ok(());
+        }
+
+        async fn get(&self, key: &str) -> Result<Vec<u8>, StorageError> {
+            validate_key(key)?;
+            let object = self.client.get_object().bucket(&self.bucket).key(key).send().await.map_err(|err| {
+                if err.as_service_error().is_some_and(|service| service.is_no_such_key()) {
+                    return StorageError::NotFound(key.to_string());
+                }
+                return StorageError::Provider(err.to_string());
+            })?;
+            let bytes = object.body.collect().await.map_err(|err| StorageError::Provider(err.to_string()))?;
+            return Ok(bytes.into_bytes().to_vec());
+        }
+
+        // S3 answers success for a missing key, so nothing extra is needed for it.
+        async fn delete(&self, key: &str) -> Result<(), StorageError> {
+            validate_key(key)?;
+            self.client
+                .delete_object()
+                .bucket(&self.bucket)
+                .key(key)
+                .send()
+                .await
+                .map_err(|err| StorageError::Provider(err.to_string()))?;
             return Ok(());
         }
 
@@ -142,8 +253,9 @@ mod r2 {
             disposition: ContentDisposition,
             original_filename: &str,
         ) -> Result<String, StorageError> {
-            let presigning =
-                PresigningConfig::expires_in(PRESIGNED_URL_TTL).map_err(|err| StorageError(err.to_string()))?;
+            validate_key(key)?;
+            let presigning = PresigningConfig::expires_in(PRESIGNED_URL_TTL)
+                .map_err(|err| StorageError::Provider(err.to_string()))?;
             let presigned = self
                 .client
                 .get_object()
@@ -152,7 +264,7 @@ mod r2 {
                 .response_content_disposition(disposition.header_value(original_filename))
                 .presigned(presigning)
                 .await
-                .map_err(|err| StorageError(err.to_string()))?;
+                .map_err(|err| StorageError::Provider(err.to_string()))?;
             return Ok(presigned.uri().to_string());
         }
     }

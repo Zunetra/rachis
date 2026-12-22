@@ -12,6 +12,6 @@ The shared backbone for Rust web backends. Re-exports the rachis crates behind f
 | `axum` (default) | the axum adapter for `api` and `http`; turn off for the framework-free core |
 | `full` | all five plus `axum` |
 
-Pass-through features: `sqlx`, `argon2`, `jwt`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack`, `r2`.
+Pass-through features: `sqlx`, `argon2`, `jwt`, `webhook`, `server`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack`, `r2`, `local`.
 
 See the [repository README](https://github.com/Zunetra/rachis#readme) for the full picture. Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).

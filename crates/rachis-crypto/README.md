@@ -6,6 +6,8 @@ Hashing, constant-time comparison and opaque token helpers for Rust web backends
 - `burn_verification_time`: equalises login timing when no account matches.
 - `opaque_token`, `hash_token` and `token_prefix`: bearer tokens stored only as SHA-256.
 - `secure_eq`, `numeric_code`, `random_hex`, `random_from_alphabet` and `generate_temp_password`.
+- Feature `jwt`: `JwtKeys` signs and verifies tokens carrying your own claims, with a required token type and secret rotation.
+- Feature `webhook`: `sign_webhook`, `verify_webhook`, `verify_hmac_sha256` and `verify_hmac_sha512`.
 
 Feature `api` (default) converts `CryptoError` into a 500 `ApiError`.
 

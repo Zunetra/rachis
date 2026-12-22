@@ -12,7 +12,7 @@
 //!
 //! `axum` (default) adds the axum adapter to `api` and `http`; without it you get the
 //! framework-free core. `full` turns on all five modules and `axum`. Each crate's own features are passed through under the same
-//! name: `sqlx`, `argon2`, `jwt`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack` and `r2`.
+//! name: `sqlx`, `argon2`, `jwt`, `webhook`, `server`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack`, `r2` and `local`.
 
 #[cfg(feature = "api")]
 pub use rachis_api as api;

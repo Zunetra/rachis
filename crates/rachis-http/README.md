@@ -8,4 +8,8 @@ The core has no framework dependency: `ClientIp::resolve`, `ClientType::from_hea
 - `ClientIp` (with `ProxyTrust`), `ClientType` and `user_agent`.
 - `set_cookie`, `clear_cookie` and `read_cookie` on a `HeaderMap`. Cookie writing always refuses attribute injection.
 
+`HttpConfig::route_limits` gives one route its own body limit and timeout, such as an upload. Name the full route pattern, including any prefix it is nested under.
+
+The `server` feature adds `serve` and `serve_until`, which finish running requests before they stop, `shutdown_signal`, and `init_tracing`.
+
 See the [repository README](https://github.com/Zunetra/rachis#readme) for the full picture. Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).
