@@ -26,6 +26,7 @@ rachis-http = { workspace = true, optional = true }
 rachis-crypto = { workspace = true, optional = true, features = ["api"] }
 rachis-ratelimit = { workspace = true, optional = true }
 rachis-providers = { workspace = true, optional = true }
+rachis-pg = { workspace = true, optional = true }
 
 [features]
 default = ["api", "http", "axum"]
@@ -34,16 +35,20 @@ http = ["dep:rachis-http", "api"]
 crypto = ["dep:rachis-crypto"]
 ratelimit = ["dep:rachis-ratelimit"]
 providers = ["dep:rachis-providers"]
+# Not part of `full`, because it brings in a database driver.
+pg = ["dep:rachis-pg", "api"]
 full = ["api", "http", "crypto", "ratelimit", "providers", "axum"]
 
 # The framework adapter for api and http. On by default; turn it off for the framework-free core.
-axum = ["rachis-api?/axum", "rachis-http?/axum"]
+axum = ["rachis-api?/axum", "rachis-http?/axum", "rachis-pg?/axum"]
 
 # Pass-through features.
 sqlx = ["api", "rachis-api/sqlx"]
 argon2 = ["api", "rachis-api/argon2"]
 jwt = ["api", "crypto", "rachis-api/jwt", "rachis-crypto/jwt"]
 webhook = ["crypto", "rachis-crypto/webhook"]
+totp = ["crypto", "rachis-crypto/totp"]
+seal = ["crypto", "rachis-crypto/seal"]
 server = ["http", "axum", "rachis-http/server"]
 openapi = ["api", "rachis-api/openapi"]
 redis = ["ratelimit", "rachis-ratelimit/redis"]

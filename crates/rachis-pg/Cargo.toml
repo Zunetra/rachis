@@ -1,0 +1,43 @@
+[package]
+name = "rachis-pg"
+description = "Postgres background jobs and idempotency keys for Rust web backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/rachis-pg"
+readme = "README.md"
+keywords = ["postgres", "jobs", "queue", "idempotency", "sqlx"]
+categories = ["database", "web-programming"]
+
+# docs.rs builds with every feature so feature-gated items are documented.
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rachis-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true, optional = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["json", "postgres", "runtime-tokio", "uuid"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[features]
+default = ["axum"]
+# `IdempotencyKey` as an extractor.
+axum = ["dep:axum", "rachis-api/axum"]

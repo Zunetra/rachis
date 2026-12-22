@@ -35,6 +35,14 @@ Release notes: [docs/releases/release-notes-v0.2.0.md](docs/releases/release-not
   `hmac_sha256_hex`, `verify_hmac_sha256` and `verify_hmac_sha512` behind
   `webhook`.
 - `rachis-api`: the `INVALID_TOKEN` code.
+- `rachis-pg`, a new crate: `enqueue` and `Worker` for background jobs with
+  retries, and `begin_idempotent` and `finish_idempotent` for idempotency keys.
+  The umbrella crate re-exports it behind `pg`.
+- `rachis-api`: `PageQuery`, `PageRequest` and `Page` for cursor pages, and the
+  codes `INVALID_PAGE_LIMIT`, `INVALID_CURSOR`, `IDEMPOTENCY_KEY_REQUIRED` and
+  `IDEMPOTENCY_CONFLICT`.
+- `rachis-crypto`: `TotpSecret`, `generate_recovery_codes` and
+  `normalize_recovery_code` behind `totp`, and `SealKeys` behind `seal`.
 
 ### Changed
 

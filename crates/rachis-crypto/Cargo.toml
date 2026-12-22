@@ -29,6 +29,8 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 rachis-api = { workspace = true, optional = true }
 hmac = { workspace = true, optional = true }
 jsonwebtoken = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+sha1 = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
@@ -40,3 +42,5 @@ default = ["api"]
 api = ["dep:rachis-api"]
 jwt = ["dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
 webhook = ["dep:hmac"]
+totp = ["dep:hmac", "dep:sha1"]
+seal = ["dep:ring"]

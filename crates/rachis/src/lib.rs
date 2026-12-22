@@ -9,10 +9,11 @@
 //! | `crypto` | [`crypto`] | `rachis-crypto` |
 //! | `ratelimit` | [`ratelimit`] | `rachis-ratelimit` |
 //! | `providers` | [`providers`] | `rachis-providers` |
+//! | `pg` | [`pg`] | `rachis-pg` |
 //!
 //! `axum` (default) adds the axum adapter to `api` and `http`; without it you get the
-//! framework-free core. `full` turns on all five modules and `axum`. Each crate's own features are passed through under the same
-//! name: `sqlx`, `argon2`, `jwt`, `webhook`, `server`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack`, `r2` and `local`.
+//! framework-free core. `full` turns on every module except `pg`, plus `axum`. Each crate's own features are passed through under the same
+//! name: `sqlx`, `argon2`, `jwt`, `webhook`, `totp`, `seal`, `server`, `openapi`, `redis`, `mailtrap`, `termii`, `paystack`, `r2` and `local`.
 
 #[cfg(feature = "api")]
 pub use rachis_api as api;
@@ -20,6 +21,8 @@ pub use rachis_api as api;
 pub use rachis_crypto as crypto;
 #[cfg(feature = "http")]
 pub use rachis_http as http;
+#[cfg(feature = "pg")]
+pub use rachis_pg as pg;
 #[cfg(feature = "providers")]
 pub use rachis_providers as providers;
 #[cfg(feature = "ratelimit")]

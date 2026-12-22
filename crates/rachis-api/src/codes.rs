@@ -25,3 +25,13 @@ pub const INVALID_BODY: &str = "INVALID_BODY";
 pub const BAD_REQUEST: &str = "BAD_REQUEST";
 /// `X-Client-Type` was something other than `web` or `app`.
 pub const INVALID_CLIENT_TYPE: &str = "INVALID_CLIENT_TYPE";
+
+/// A page limit was zero or over the maximum.
+pub const INVALID_PAGE_LIMIT: &str = "INVALID_PAGE_LIMIT";
+/// A page cursor was not one this endpoint issued.
+pub const INVALID_CURSOR: &str = "INVALID_CURSOR";
+
+/// The `Idempotency-Key` header is missing or unusable.
+pub const IDEMPOTENCY_KEY_REQUIRED: &str = "IDEMPOTENCY_KEY_REQUIRED";
+/// The `Idempotency-Key` was already used for a different request.
+pub const IDEMPOTENCY_CONFLICT: &str = "IDEMPOTENCY_CONFLICT";

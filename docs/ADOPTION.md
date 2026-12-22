@@ -1,7 +1,7 @@
 # Adopting rachis
 
 How each Zunetra backend moves onto rachis, easiest first. No product uses it yet.
-Planned features named here are described in [PLAN.md](PLAN.md).
+The designs are in [PLAN.md](PLAN.md).
 
 ## Rules for every move
 
@@ -20,7 +20,7 @@ It has only a health route, so almost nothing can break.
 - [ ] Change `/health` from plain text to the envelope, and update its test.
 - [ ] Build API keys on `opaque_token`, `hash_token` and `token_prefix`.
 - [ ] With 0.2: scan storage, upload limits and webhook signing.
-- [ ] After 0.3: recognition jobs and webhook delivery.
+- [ ] With 0.2: recognition jobs and webhook delivery.
 
 ## 2. Ofin
 
@@ -31,7 +31,7 @@ Success and error bodies already have the same basic shape.
 - [ ] Replace `src/rate_limit.rs`. National can use Redis; stations stay in memory.
 - [ ] Replace `src/email.rs`, with Mailtrap on national.
 - [ ] With 0.2: evidence storage, local on stations and R2 on national, and `JwtKeys`.
-- [ ] After 0.4: step-up authentication.
+- [ ] With 0.2: step-up authentication.
 - [ ] Last: replace `src/crypto.rs`, once existing password hashes are proven to verify.
 
 Its sync, access rules and database code stay in Ofin.
@@ -41,7 +41,7 @@ Its sync, access rules and database code stay in Ofin.
 - [ ] Replace the error, response, crypto, rate limit and email files one at a time.
 - [ ] Keep the sales and payment error codes in Atlas.
 - [ ] With 0.2: `JwtKeys` for staff and shop sessions.
-- [ ] After 0.3: email delivery through `rachis-pg`. Today it sends while holding the database transaction open.
+- [ ] With 0.2: email delivery through `rachis-pg`. Today it sends while holding the database transaction open.
 
 ## 4. Klassivox
 

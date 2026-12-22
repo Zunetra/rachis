@@ -22,14 +22,14 @@ A rachis is the spine of a grain head, the axis every grain hangs from. This rep
 
 It started inside Zunetra, where the drift was already real. Klassivox answers errors with `{ message, success, code?, data? }` while Amanu answers with `{ error }`, so a client written for one cannot read the other.
 
-**Status: 0.2.0.** 0.1.0 is on crates.io; [CHANGELOG.md](CHANGELOG.md) lists what 0.2.0 changes, including the breaking parts. No product runs on it yet: Klassivox, Atlas, Ofin and Amanu each still have their own copies. The order they move in is in [docs/ADOPTION.md](docs/ADOPTION.md).
+**Status: 0.2.0.** [CHANGELOG.md](CHANGELOG.md) lists what changed since 0.1.0, including the breaking parts. No product runs on it yet: Klassivox, Atlas, Ofin and Amanu each still have their own copies. The order they move in is in [docs/ADOPTION.md](docs/ADOPTION.md).
 
 ## 🔌 Framework support
 
 | Framework | Status |
 | --- | --- |
 | axum | Supported, through the default `axum` feature |
-| actix-web | Possible as an `actix` feature on the same core, once a product needs it |
+| actix-web | Next, as an `actix` feature on the same core |
 
 The core of `rachis-api` and `rachis-http` has no framework dependency, so actix-web support means adding a second adapter (`ResponseError` and `Responder` impls, an actix middleware set, `FromRequest` extractors) rather than rewriting anything. The aim is the same wire shapes and the same tests passing under both frameworks.
 
@@ -38,9 +38,10 @@ The core of `rachis-api` and `rachis-http` has no framework dependency, so actix
 | Crate | What it gives you |
 | --- | --- |
 | `rachis` | Umbrella: re-exports the rest behind features (`api` and `http` by default, `full` for all) |
-| `rachis-api` | `ApiError` (every 4xx and 5xx), `ApiResponse` and `ApiEnvelope` (every 2xx), `ApiRedirect` (every 3xx) |
+| `rachis-api` | `ApiError` (every 4xx and 5xx), `ApiResponse` and `ApiEnvelope` (every 2xx), `ApiRedirect` (every 3xx), cursor pages |
 | `rachis-http` | `apply` middleware stack, `ClientIp`, `ClientType`, `user_agent`, `cookies`, `serve`, `init_tracing` |
-| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes, `JwtKeys`, webhook signatures |
+| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes, `JwtKeys`, webhook signatures, authenticator codes, encryption |
+| `rachis-pg` | Background jobs with retries and idempotency keys, on Postgres |
 | `rachis-ratelimit` | `RateLimiter` trait, `MemoryRateLimiter`, `RedisRateLimiter`, `enforce` |
 | `rachis-providers` | Email, SMS, payment and storage traits, `Log*` dev providers, Mailtrap, Termii, Paystack, R2, local disk |
 
@@ -81,6 +82,7 @@ rachis/
       src/error.rs            ApiError, ErrorBody, conversions
       src/success.rs          ApiEnvelope, ApiResponse
       src/redirect.rs         ApiRedirect
+      src/page.rs             PageQuery, Page
       src/codes.rs            the stable codes rachis itself sets
     rachis-http/
       src/axum.rs             apply, user_agent (the axum adapter)
@@ -89,7 +91,8 @@ rachis/
       src/cookies.rs          set_cookie, clear_cookie, read_cookie
       src/errors.rs           body rewrite for framework errors
       src/server.rs           serve, shutdown_signal, init_tracing
-    rachis-crypto/            secret.rs, token.rs, random.rs, jwt.rs, webhook.rs
+    rachis-crypto/            secret.rs, token.rs, random.rs, jwt.rs, webhook.rs, totp.rs, seal.rs
+    rachis-pg/                jobs.rs, worker.rs, idempotency.rs, and sql/ to copy into migrations
     rachis-ratelimit/         one file: trait, memory and Redis backends, enforce
     rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs, storage/local.rs
   .github/workflows/ci.yml    fmt, clippy and tests on every push and pull request
@@ -172,10 +175,13 @@ rachis::http::serve(listener, app).await?; // `server` feature: finishes running
 | `ratelimit` | `rachis::ratelimit` |
 | `providers` | `rachis::providers` |
 | `axum` (default) | the axum adapter for `api` and `http`: `IntoResponse`, `apply`, extractors, `HeaderMap` cookie helpers |
-| `full` | all five modules plus `axum` |
+| `pg` | `rachis::pg`: jobs and idempotency keys. Not in `full`, because it brings in a database driver |
+| `full` | every module except `pg`, plus `axum` |
 | `sqlx`, `argon2` | `From` conversions into `ApiError` |
 | `jwt` | `JwtKeys`, plus a `From` conversion for `jsonwebtoken` errors. Turns on `crypto` |
 | `webhook` | `sign_webhook`, `verify_webhook` and plain HMAC checks. Turns on `crypto` |
+| `totp` | `TotpSecret` and recovery codes. Turns on `crypto` |
+| `seal` | `SealKeys`, encryption for stored secrets. Turns on `crypto` |
 | `server` | `serve`, `serve_until`, `shutdown_signal` and `init_tracing` |
 | `openapi` | `utoipa::ToSchema` on `ErrorBody` and `ApiEnvelope` |
 | `redis` | `RedisRateLimiter` |
@@ -209,12 +215,7 @@ The middleware order, outermost first: request id, tracing span, CORS, error bod
 
 ## 🛠️ Planned
 
-None of this is built yet. Designs, tests and build order are in [docs/PLAN.md](docs/PLAN.md).
-
-| Version | Adds |
-| --- | --- |
-| 0.3 | Background jobs with retries, idempotency keys, cursor pages |
-| 0.4 | Authenticator codes, recovery codes, encryption for stored secrets |
+actix-web support is next, because Amanu and Ofin are moving to it. [docs/PLAN.md](docs/PLAN.md) lists what is waiting for a product to need it, and [docs/ADOPTION.md](docs/ADOPTION.md) how each product moves onto rachis.
 
 ## 🎯 What belongs here
 
@@ -244,6 +245,16 @@ Roles, permissions, tenant scoping, session tables and business schemas stay in 
 
 - Run `cargo fmt --all`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` before opening a pull request. CI runs the same three.
 - Commits use conventional prefixes (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`) on a single line.
+
+The `rachis-pg` tests need a throwaway Postgres and are skipped without one:
+
+```sh
+docker run --rm -d --name rachis-test-db -e POSTGRES_PASSWORD=rachis -p 5499:5432 postgres:17-alpine
+until docker exec rachis-test-db pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+TEST_DATABASE_URL=postgres://postgres:rachis@localhost:5499/postgres \
+  cargo test --workspace --all-features -- --include-ignored
+docker stop rachis-test-db
+```
 
 ## 📄 License
 

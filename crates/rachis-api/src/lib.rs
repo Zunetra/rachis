@@ -3,6 +3,7 @@
 //! - [`ApiError`]: every 4xx and 5xx, rendered as `{ message, success: false, code?, data?, fields? }`.
 //! - [`ApiResponse`] and [`ApiEnvelope`]: every 2xx, rendered as `{ message, data, success: true }`.
 //! - [`ApiRedirect`]: every 3xx, with no body.
+//! - [`PageQuery`] and [`Page`]: cursor pages for list endpoints.
 //!
 //! 1xx is not covered: hyper sends `100 Continue` and `101 Switching Protocols` itself.
 //!
@@ -14,11 +15,13 @@
 pub mod axum;
 pub mod codes;
 mod error;
+mod page;
 mod redirect;
 mod success;
 
 pub use error::{
     ApiError, ErrorBody, INTERNAL_ERROR_MESSAGE, INVALID_CREDENTIALS_MESSAGE, RATE_LIMITED_MESSAGE, RenderedError,
 };
+pub use page::{Page, PageQuery, PageRequest};
 pub use redirect::ApiRedirect;
 pub use success::{ApiEnvelope, ApiResponse, RenderedResponse};

@@ -23,7 +23,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # Dependencies first: crates.io rejects a crate whose rachis dependency is not published yet.
-  CRATES: rachis-api rachis-http rachis-crypto rachis-ratelimit rachis-providers rachis
+  CRATES: rachis-api rachis-http rachis-crypto rachis-ratelimit rachis-providers rachis-pg rachis
 
 jobs:
   verify:

@@ -16,8 +16,8 @@ These stay in each product, because they differ in every one: roles, permissions
 
 | Decision | Reason |
 | --- | --- |
-| 0.2 adds no new crates | A new crate name needs its own first publish and trusted publishing setup. JWT and webhook signing go in `rachis-crypto`, server startup goes in `rachis-http`, all behind features. |
-| 0.3 adds one crate, `rachis-pg` | Jobs and idempotency both need Postgres, and no other crate should pull in a database. |
+| 0.2 adds one new crate, `rachis-pg` | Jobs and idempotency both need Postgres, and no other crate should pull in a database. |
+| Everything else goes in the existing crates, behind features | A new crate name needs its own first publish and trusted publishing setup. JWT and webhook signing go in `rachis-crypto`, server startup goes in `rachis-http`, all behind features. |
 | Breaking changes land together in 0.2 | No product depends on rachis yet, so they cost nothing now. |
 | Apps own their migrations | Klassivox uses row level security and Atlas uses its own schema, so rachis documents the SQL and each app copies it into its own migration. |
 | Files stay in memory in 0.2 | Scans and evidence photos fit. Streaming waits until a product needs large video. |
@@ -86,25 +86,25 @@ Klassivox matches delivery reports to messages, but rachis drops the id.
 
 **Tests:** a request in progress when shutdown starts still gets its response.
 
-### 0.2 is done when
+### This part is done when
 
 - [x] The quickstart example uses the new pieces.
 - [x] The README, crate READMEs, changelog and release notes describe what shipped.
-- [ ] CI passes, including each feature on its own and Rust 1.88.
+- [x] CI passes, including each feature on its own and Rust 1.88.
 - [ ] Amanu runs on it.
 
-## 0.3: jobs, idempotency and pages
+## 0.2: jobs, idempotency and pages
 
 ### 1. Background jobs (`rachis-pg`)
 
 Klassivox and Atlas each have a claim and retry loop. Amanu needs one for recognition jobs and webhook delivery.
 
-- [ ] `enqueue(conn, kind, payload, options)` runs in the caller's transaction, so a job exists only if the change that caused it was saved. Options are run time, attempt limit and a key that prevents duplicates.
-- [ ] Workers claim with `FOR UPDATE SKIP LOCKED` in a short transaction, then run the job outside it, so a slow provider never holds a lock.
-- [ ] A claim expires. If a worker dies, another picks the job up.
-- [ ] A worker can only finish a job while it still holds the claim.
-- [ ] Failures retry with exponential backoff and jitter, then become `dead` with the last error kept.
-- [ ] Workers stop claiming on shutdown and finish what they hold.
+- [x] `enqueue(conn, kind, payload, options)` runs in the caller's transaction, so a job exists only if the change that caused it was saved. Options are run time, attempt limit and a key that prevents duplicates.
+- [x] Workers claim with `FOR UPDATE SKIP LOCKED` in a short transaction, then run the job outside it, so a slow provider never holds a lock.
+- [x] A claim expires. If a worker dies, another picks the job up.
+- [x] A worker can only finish a job while it still holds the claim.
+- [x] Failures retry with exponential backoff and jitter, then become `dead` with the last error kept.
+- [x] Workers stop claiming on shutdown and finish what they hold.
 
 Delivery is at least once, so every handler must be safe to run twice.
 
@@ -114,54 +114,65 @@ Not covered: Klassivox's quiet hours, push caps and wallet charges stay in Klass
 
 ### 2. Idempotency keys (`rachis-pg`)
 
-- [ ] Reads and checks the `Idempotency-Key` header, up to 200 characters.
-- [ ] Reserves the key inside the caller's transaction before the work starts, so two identical requests at once apply only once.
-- [ ] Stores the response in that same transaction and replays it for 24 hours.
-- [ ] The same key with a different body gets a 409 `IDEMPOTENCY_CONFLICT`.
-- [ ] Keys are scoped by a string the app chooses, such as an API key id.
+- [x] Reads and checks the `Idempotency-Key` header, up to 200 characters.
+- [x] Reserves the key inside the caller's transaction before the work starts, so two identical requests at once apply only once.
+- [x] Stores the response in that same transaction and replays it for 24 hours.
+- [x] The same key with a different body gets a 409 `IDEMPOTENCY_CONFLICT`.
+- [x] Keys are scoped by a string the app chooses, such as an API key id.
 
 **Tests:** replay, two requests at once, changed body, expiry, and rollback freeing the key.
 
 ### 3. Pages (`rachis-api`)
 
-- [ ] `Page<T> { items, next_cursor }` and `PageQuery { limit, cursor }`, with a default and a maximum limit.
-- [ ] `Page::from_rows` takes one row more than the limit to learn whether another page exists, with no count query.
-- [ ] Cursors are opaque text, and a bad one is a 400.
+- [x] `Page<T> { items, next_cursor }` and `PageQuery { limit, cursor }`, with a default and a maximum limit.
+- [x] `Page::from_rows` takes one row more than the limit to learn whether another page exists, with no count query.
+- [x] Cursors are opaque text, and a bad one is a 400.
 
-### 0.3 is done when
+### This part is done when
 
-- [ ] CI runs the `rachis-pg` tests against a Postgres service.
-- [ ] `rachis-pg` is in the release workflow's crate list and set up for trusted publishing.
+- [x] CI runs the `rachis-pg` tests against a Postgres service.
+- [x] `rachis-pg` is in the release workflow's crate list.
+- [ ] `rachis-pg` has had its first manual publish and trusted publishing is set up.
 - [ ] Amanu's webhook delivery runs on it.
 
-## 0.4: second factor
+## 0.2: second factor
 
 Klassivox has this working. Ofin needs it because its step-up check always refuses.
 
-- [ ] `rachis-crypto`, feature `totp`: secrets, `otpauth://` links, and verification that allows one step of clock drift and refuses a reused code.
-- [ ] Recovery codes: generate, normalise and hash.
-- [ ] `rachis-crypto`, feature `seal`: ChaCha20-Poly1305 encryption for stored secrets, with a key id so keys can be rotated.
-- [ ] The app supplies the key derivation labels, so Klassivox can keep reading the secrets it has already stored.
+- [x] `rachis-crypto`, feature `totp`: secrets, `otpauth://` links, and verification that allows one step of clock drift and refuses a reused code.
+- [x] Recovery codes: generate, normalise and hash.
+- [x] `rachis-crypto`, feature `seal`: ChaCha20-Poly1305 encryption for stored secrets, with a key id so keys can be rotated.
+- [x] The app supplies the key derivation labels, so Klassivox can keep reading the secrets it has already stored.
 
 Each app still decides which actions need a second factor and stores its own rows.
 
-**Tests:** the RFC 6238 test values, reuse refused, drift limits, altered ciphertext refused, and a secret sealed by Klassivox's current code opens.
+**Tests:** the RFC 6238 test values, reuse refused, drift limits, altered ciphertext refused, and a value in the format Klassivox stores opens.
+
+## 0.3: actix-web
+
+Amanu and Ofin are moving to actix-web. Klassivox and Atlas stay on axum, which stays the default.
+
+- [ ] Feature `actix` on `rachis-api`, `rachis-http`, `rachis-pg` and `rachis`.
+- [ ] Errors, responses and redirects returned straight from handlers.
+- [ ] The same request ids, tracing, CORS, error bodies, limits and security headers as `apply`, including limits per route.
+- [ ] `ClientIp`, `ClientType` and `IdempotencyKey` as extractors, and the cookie helpers.
+- [ ] Startup and clean shutdown.
+
+**Tests:** the axum behaviour tests, repeated through an actix app.
 
 ## Not scheduled
 
 | Idea | Waiting for |
 | --- | --- |
-| actix-web adapter | A product that uses actix-web |
 | Streaming uploads and downloads | Files too large to hold in memory |
 | Paystack subaccounts, refunds and transfers | A second product that needs them; only Klassivox does today |
 | Push notifications | A second product that needs them |
 
-## Build order
+## What is next
 
-| Step | Work | Unblocks |
-| --- | --- | --- |
-| 1 | 0.2 file storage and route limits | Amanu intake, Ofin evidence |
-| 2 | 0.2 JWTs and webhook signing | Amanu webhooks, Ofin sessions |
-| 3 | 0.2 message ids, startup and shutdown, then release | Moving Amanu onto rachis |
-| 4 | 0.3 jobs, idempotency and pages, then release | Amanu recognition jobs and webhook delivery |
-| 5 | 0.4 second factor, then release | Ofin's sensitive cases |
+| Step | Work |
+| --- | --- |
+| 1 | Release 0.2, including the first publish of `rachis-pg` |
+| 2 | Build 0.3, the actix-web adapter |
+| 3 | Move Amanu to actix-web and rachis, following [ADOPTION.md](ADOPTION.md) |
+| 4 | Move Ofin, then add its step-up authentication |

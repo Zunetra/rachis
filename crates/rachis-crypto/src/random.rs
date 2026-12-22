@@ -57,3 +57,17 @@ pub fn generate_temp_password() -> String {
 pub(crate) fn to_hex(bytes: &[u8]) -> String {
     return bytes.iter().map(|b| format!("{:02x}", b)).collect();
 }
+
+#[cfg(any(feature = "seal", feature = "webhook"))]
+pub(crate) fn decode_hex(input: &str) -> Option<Vec<u8>> {
+    if !input.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut decoded = Vec::with_capacity(input.len() / 2);
+    for pair in input.as_bytes().chunks(2) {
+        let high = (pair[0] as char).to_digit(16)?;
+        let low = (pair[1] as char).to_digit(16)?;
+        decoded.push(((high << 4) | low) as u8);
+    }
+    return Some(decoded);
+}

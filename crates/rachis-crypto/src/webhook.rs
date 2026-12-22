@@ -5,7 +5,7 @@ use std::time::Duration;
 use hmac::{Hmac, Mac};
 use sha2::{Sha256, Sha512};
 
-use crate::random::to_hex;
+use crate::random::{decode_hex, to_hex};
 
 // === Signing webhooks
 
@@ -105,17 +105,4 @@ pub fn verify_hmac_sha512(secret: &str, message: &[u8], signature: &str) -> bool
     };
     mac.update(message);
     return mac.verify_slice(&expected).is_ok();
-}
-
-fn decode_hex(input: &str) -> Option<Vec<u8>> {
-    if !input.len().is_multiple_of(2) {
-        return None;
-    }
-    let mut decoded = Vec::with_capacity(input.len() / 2);
-    for pair in input.as_bytes().chunks(2) {
-        let high = (pair[0] as char).to_digit(16)?;
-        let low = (pair[1] as char).to_digit(16)?;
-        decoded.push(((high << 4) | low) as u8);
-    }
-    return Some(decoded);
 }

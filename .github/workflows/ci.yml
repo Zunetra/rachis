@@ -24,6 +24,30 @@ jobs:
       - name: Test
         run: cargo test --workspace --all-features
 
+  # These tests are ignored by default because they need a database.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: rachis
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test jobs and idempotency
+        run: cargo test -p rachis-pg --all-features -- --include-ignored
+        env:
+          TEST_DATABASE_URL: postgres://postgres:rachis@localhost:5432/postgres
+
   # The declared rust-version must stay true; resolver 3 picks dependencies that fit it.
   msrv:
     runs-on: ubuntu-latest
