@@ -23,6 +23,7 @@ workspace = true
 [dependencies]
 rachis-api = { workspace = true }
 async-trait = { workspace = true }
+actix-web = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 rand = { workspace = true }
 serde = { workspace = true }
@@ -38,6 +39,7 @@ uuid = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [features]
-default = ["axum"]
+default = []
 # `IdempotencyKey` as an extractor.
 axum = ["dep:axum", "rachis-api/axum"]
+actix = ["dep:actix-web", "rachis-api/actix"]

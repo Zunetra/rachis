@@ -3,11 +3,13 @@
 <h3 align="center">The shared backbone for Rust web backends.</h3>
 
 <p align="center">
-  Error shape · Response envelope · Middleware · Crypto helpers · Rate limiting · Providers<br/>
+  Responses · Middleware · Tokens and crypto · Rate limits · Jobs · Providers<br/>
   <b>A Cargo workspace of small crates that keep every backend's conventions in one place.</b>
 </p>
 
 <p align="center">
+  <a href="https://crates.io/crates/rachis"><img alt="crates.io" src="https://img.shields.io/crates/v/rachis.svg"/></a>
+  <a href="https://docs.rs/rachis"><img alt="docs.rs" src="https://img.shields.io/docsrs/rachis"/></a>
   <a href="https://github.com/Zunetra/rachis/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Zunetra/rachis/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"/></a>
   <img alt="MSRV 1.88" src="https://img.shields.io/badge/rustc-1.88%2B-orange.svg"/>
@@ -16,102 +18,152 @@
 
 ---
 
+## 📖 Contents
+
+- [What rachis is](#-what-rachis-is)
+- [Framework support](#-framework-support)
+- [Crates](#-crates)
+- [Features by concern](#-features-by-concern)
+- [Project structure](#%EF%B8%8F-project-structure)
+- [Prerequisites](#-prerequisites)
+- [Quick start](#-quick-start)
+- [Using rachis in your app](#-using-rachis-in-your-app)
+- [Worked examples](#-worked-examples)
+- [Reference](#%EF%B8%8F-reference)
+- [Architecture](#%EF%B8%8F-architecture)
+- [What belongs here](#-what-belongs-here)
+- [Current limits](#-current-limits)
+- [Planned](#%EF%B8%8F-planned)
+- [Troubleshooting](#-troubleshooting)
+- [Contributing](#-contributing)
+
 ## 🌾 What rachis is
 
-A rachis is the spine of a grain head, the axis every grain hangs from. This repository plays that role for Rust web backends: the conventions every service shares (one error shape, one response envelope, the same middleware, hashing, rate limiting and provider adapters) live here once, instead of being copied into each project and drifting.
+A rachis is the spine of a grain head, the part every grain hangs from. This repository does that job for Rust web backends. The things every service needs live here once, instead of being copied into each project and drifting apart.
 
-It started inside Zunetra, where the drift was already real. Klassivox answers errors with `{ message, success, code?, data? }` while Amanu answers with `{ error }`, so a client written for one cannot read the other.
+It started inside Zunetra, where that drift was real: two backends answered errors in different shapes, so a client written for one could not read the other.
 
-**Status: 0.2.0.** [CHANGELOG.md](CHANGELOG.md) lists what changed since 0.1.0, including the breaking parts. No product runs on it yet: Klassivox, Atlas, Ofin and Amanu each still have their own copies. The order they move in is in [docs/ADOPTION.md](docs/ADOPTION.md).
+rachis is not a framework. You keep axum or actix-web, your own state, your own database schema and your own rules about who may do what.
+
+**Status: 0.3.0.** The API can still change between minor versions while rachis is on 0.x. [CHANGELOG.md](CHANGELOG.md) lists every change, with breaking ones first.
 
 ## 🔌 Framework support
 
-| Framework | Status |
-| --- | --- |
-| axum | Supported, through the default `axum` feature |
-| actix-web | Next, as an `actix` feature on the same core |
+| Framework | Feature | Wrap your app with |
+| --- | --- | --- |
+| actix-web 4 | `actix` | `rachis::http::actix::protect` |
+| axum 0.8 | `axum` | `rachis::http::apply` |
+| Neither | `api` and `http` | Your own adapter over the framework-free core |
 
-The core of `rachis-api` and `rachis-http` has no framework dependency, so actix-web support means adding a second adapter (`ResponseError` and `Responder` impls, an actix middleware set, `FromRequest` extractors) rather than rewriting anything. The aim is the same wire shapes and the same tests passing under both frameworks.
+You choose with a feature, and neither is on by default. Both live in the same crates, so every app depends on the same `rachis`.
+
+Both adapters send the same JSON and error codes, and the same behaviour tests run against each. One difference: the actix adapter also puts the security headers on timeouts and CORS preflight answers.
 
 ## 📦 Crates
 
+Use the `rachis` crate and pick features, or depend on a single crate directly. All of them share one version number, and each name links to its guide.
+
 | Crate | What it gives you |
 | --- | --- |
-| `rachis` | Umbrella: re-exports the rest behind features (`api` and `http` by default, `full` for all) |
-| `rachis-api` | `ApiError` (every 4xx and 5xx), `ApiResponse` and `ApiEnvelope` (every 2xx), `ApiRedirect` (every 3xx), cursor pages |
-| `rachis-http` | `apply` middleware stack, `ClientIp`, `ClientType`, `user_agent`, `cookies`, `serve`, `init_tracing` |
-| `rachis-crypto` | Argon2 `hash_secret` / `verify_secret`, `burn_verification_time`, opaque tokens, generated codes, `JwtKeys`, webhook signatures, authenticator codes, encryption |
-| `rachis-pg` | Background jobs with retries and idempotency keys, on Postgres |
-| `rachis-ratelimit` | `RateLimiter` trait, `MemoryRateLimiter`, `RedisRateLimiter`, `enforce` |
-| `rachis-providers` | Email, SMS, payment and storage traits, `Log*` dev providers, Mailtrap, Termii, Paystack, R2, local disk |
+| [`rachis`](crates/rachis/README.md) | Re-exports the others behind features |
+| [`rachis-api`](crates/rachis-api/README.md) | Errors, success responses, redirects and cursor pages |
+| [`rachis-http`](crates/rachis-http/README.md) | Middleware, limits per route, caller details, cookies, startup and shutdown |
+| [`rachis-crypto`](crates/rachis-crypto/README.md) | Password hashing, tokens, JWTs, webhook signatures, authenticator codes, encryption |
+| [`rachis-ratelimit`](crates/rachis-ratelimit/README.md) | Rate limits in memory or Redis |
+| [`rachis-providers`](crates/rachis-providers/README.md) | Email, SMS, payments and file storage |
+| [`rachis-pg`](crates/rachis-pg/README.md) | Background jobs and idempotency keys on Postgres |
 
 ## ✨ Features by concern
 
 **Responses**
-- One error shape for every 4xx and 5xx: `{ message, success: false, code?, data?, fields? }`.
-- One success shape for every 2xx: `{ message, data, success: true }`. 204 and 205 have no body.
-- 3xx redirects with `Location`, and 304 with no `Location`.
-- 500s never leak: the detail goes to the logs, the client sees `Something went wrong.`
-- 1xx is not covered because hyper sends `100 Continue` and `101 Switching Protocols` itself.
+- One error shape for every 4xx and 5xx, and one success shape for every 2xx.
+- A 500 never leaks its cause. The detail goes to the logs and the client sees `Something went wrong.`
+- The framework's own errors, such as an unknown route or an oversized body, come back in the same shape.
+- Cursor pages for lists, with no count query.
 
-**Security**
-- `ApiError::invalid_credentials()`: one 401 for an unknown account and a wrong password alike.
-- `burn_verification_time`: an unknown account costs one Argon2 verification, so timing reveals nothing.
-- `no-store`, `nosniff` and `X-Frame-Options: DENY` on every response.
-- Cookies are always `HttpOnly`, and values that would inject attributes are refused.
-- `X-Forwarded-For` is ignored unless `ProxyTrust` is on.
+**HTTP**
+- A request id on every response and in every log span.
+- A body limit and a timeout, with separate limits for routes such as uploads.
+- CORS for the exact origins you list.
+- `no-store`, `nosniff` and `X-Frame-Options: DENY`, unless a response sets its own.
+- `HttpOnly` cookies that refuse values which would inject attributes.
+- `X-Forwarded-For` ignored unless you say your proxy can be trusted.
 
-**Framework errors in the same shape**
-- Unknown route, wrong method, timeout, oversized body and extractor rejections come back as JSON with codes `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED`, `REQUEST_TIMEOUT`, `PAYLOAD_TOO_LARGE`, `BAD_REQUEST`, `UNSUPPORTED_MEDIA_TYPE` or `INVALID_BODY`.
+**Accounts and secrets**
+- Argon2 password hashing that does not block the async runtime.
+- Failed logins that look the same, and take the same time, whether or not the account exists.
+- JWTs with your own claims, a required type, and secret rotation.
+- Authenticator app codes that work once, and recovery codes.
+- Encryption for secrets you must read back, with key rotation.
 
-**Operations**
-- Request ids on every response and in every tracing span.
-- Rate limits shared across instances through Redis, failing open when Redis is down.
-- `Log*` providers so every flow runs locally with no external service.
+**Background work and retries**
+- Jobs saved in the same transaction as the change that needs them, then retried with growing waits.
+- Idempotency keys, so a request sent twice applies once.
+- Signed webhooks, sent and received, with old ones refused.
+
+**Outside services**
+- Email through Mailtrap, SMS through Termii, checkouts through Paystack.
+- Files in Cloudflare R2 or on local disk, with links that expire.
+- A `Log*` version of each, so every flow runs on your machine with no accounts.
 
 ## 🗂️ Project structure
 
-```
+```text
 rachis/
-  Cargo.toml                  workspace manifest: package fields, lints, dependency versions
-  rustfmt.toml                120 columns, matching Klassivox
+  Cargo.toml                    workspace: version, lints, shared dependency versions
+  CHANGELOG.md                  every change, by version
   crates/
-    rachis/                   umbrella crate
-      examples/quickstart.rs  a small service using every crate
-    rachis-api/
-      src/error.rs            ApiError, ErrorBody, conversions
-      src/success.rs          ApiEnvelope, ApiResponse
-      src/redirect.rs         ApiRedirect
-      src/page.rs             PageQuery, Page
-      src/codes.rs            the stable codes rachis itself sets
-    rachis-http/
-      src/axum.rs             apply, user_agent (the axum adapter)
-      src/config.rs           HttpConfig, CorsConfig, RouteLimits
-      src/client.rs           ClientIp, ProxyTrust, ClientType, truncate_user_agent
-      src/cookies.rs          set_cookie, clear_cookie, read_cookie
-      src/errors.rs           body rewrite for framework errors
-      src/server.rs           serve, shutdown_signal, init_tracing
-    rachis-crypto/            secret.rs, token.rs, random.rs, jwt.rs, webhook.rs, totp.rs, seal.rs
-    rachis-pg/                jobs.rs, worker.rs, idempotency.rs, and sql/ to copy into migrations
-    rachis-ratelimit/         one file: trait, memory and Redis backends, enforce
-    rachis-providers/         email.rs, sms.rs, payment.rs, storage.rs, storage/local.rs
-  .github/workflows/ci.yml    fmt, clippy and tests on every push and pull request
+    rachis/
+      examples/
+        quickstart.rs           a small axum service using most crates
+        quickstart_actix.rs     the same kind of service on actix-web
+    rachis-api/src/
+      error.rs                  ApiError, ErrorBody
+      success.rs, redirect.rs   ApiEnvelope, ApiResponse, ApiRedirect
+      page.rs                   PageQuery, PageRequest, Page
+      codes.rs                  the error codes rachis sets
+      axum.rs, actix.rs         framework adapters
+    rachis-http/src/
+      config.rs                 HttpConfig, CorsConfig, RouteLimits
+      client.rs, cookies.rs     ClientIp, ClientType, cookie rules
+      errors.rs                 how framework errors are rewritten
+      axum.rs, serve.rs         apply, extractors, serve
+      actix/                    protect, extractors, cookie helpers
+      server.rs                 shutdown_signal, init_tracing
+    rachis-crypto/src/          one file per concern: secret, token, random, jwt, webhook, totp, seal
+    rachis-ratelimit/src/       RateLimiter, both backends, enforce
+    rachis-providers/src/       email, sms, payment, storage
+    rachis-pg/
+      sql/                      tables to copy into your own migrations
+      src/                      jobs, worker, idempotency
+  docs/
+    PLAN.md                     designs, and what is waiting for a product to need it
+    ADOPTION.md                 how each Zunetra backend moves onto rachis
+    releases/                   release notes
 ```
 
 ## ✅ Prerequisites
 
 - Rust 1.88 or newer
+- Postgres, only for `rachis-pg`
+- Redis, only for `RedisRateLimiter`
 
 ## 🚀 Quick start
 
+Both examples run on their own, with no database and no accounts. They use port 3000, so run one at a time.
+
 ```sh
-git clone git@github.com:Zunetra/rachis.git
+git clone https://github.com/Zunetra/rachis.git
 cd rachis
-cargo test --workspace --all-features
-cargo run -p rachis --example quickstart --features full,jwt,local,server,webhook
+
+# actix-web
+cargo run -p rachis --example quickstart_actix --features actix,crypto,ratelimit,server
+
+# or axum
+cargo run -p rachis --example quickstart --features axum,full,jwt,local,server,webhook
 ```
 
-In another terminal:
+In another terminal, against either one:
 
 ```sh
 curl -i localhost:3000/login -H 'content-type: application/json' -d '{"email":"a@b.c","password":"x"}'
@@ -120,133 +172,450 @@ curl -i localhost:3000/login -H 'content-type: application/json' -d '{"email":"a
 
 curl localhost:3000/nope
 # {"message":"Not Found.","success":false,"code":"ROUTE_NOT_FOUND"}
-
-curl -i -X POST localhost:3000/invites
-# HTTP/1.1 201 Created
-# location: /invites/1
-# {"message":"Invite sent.","data":"<sha-256 of the token>","success":true}
 ```
 
-## 🧭 Using rachis from another project
+The axum example also saves files:
 
-Add the umbrella crate from crates.io, with the features you use:
+```sh
+curl -X POST localhost:3000/files --data 'hello'
+# {"message":"File saved.","data":"http://localhost:3000/files/uploads/...","success":true}
+```
+
+## 🧭 Using rachis in your app
+
+**Nothing is on by default.** Pick a framework, then add what you use. These are two complete services that do the same thing.
+
+### actix-web
 
 ```toml
 [dependencies]
-rachis = { version = "0.2", features = ["full", "sqlx", "redis"] }
+actix-web = "4"
+rachis = { version = "0.3", features = ["actix", "server"] }
 ```
 
-Handlers return `ApiError` for every failure and an `ApiResponse` or `ApiEnvelope` on success:
+```rust,no_run
+use std::time::Duration;
 
-```rust
-use rachis::api::{ApiError, ApiResponse};
+use actix_web::{App, HttpServer, web};
+use rachis::api::{ApiEnvelope, ApiError};
+use rachis::http::actix::{extractors, protect};
+use rachis::http::{HttpConfig, RouteLimits, init_tracing};
 
-async fn create_student() -> Result<ApiResponse<Student>, ApiError> {
-    let student = insert_student().await?; // sqlx::Error becomes a 500 with the `sqlx` feature
-    let location = format!("/students/{}", student.id);
-    return Ok(ApiResponse::created("Student created.", student).location(location));
+async fn show_student(id: web::Path<u32>) -> Result<ApiEnvelope<String>, ApiError> {
+    if *id != 1 {
+        return Err(ApiError::not_found_with_code("No such student.", "STUDENT_NOT_FOUND"));
+    }
+    return Ok(ApiEnvelope::ok("Student found.", "Ada".to_string()));
+}
+
+async fn receive_scan(scan: web::Bytes) -> ApiEnvelope<usize> {
+    return ApiEnvelope::ok("Scan received.", scan.len());
+}
+
+fn configure_routes(service: &mut web::ServiceConfig) {
+    service
+        .service(web::resource("/students/{id}").route(web::get().to(show_student)))
+        .service(web::resource("/scans").route(web::post().to(receive_scan)));
+}
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    init_tracing("info", false);
+
+    // 1 MB and 30 seconds everywhere, except scans.
+    let config = HttpConfig::new(1024 * 1024, Duration::from_secs(30))
+        .route_limits(RouteLimits::new("/scans", 25 * 1024 * 1024, Duration::from_secs(120)));
+
+    return HttpServer::new(move || {
+        App::new()
+            .configure(extractors(&config)) // actix's own errors, in the shared shape
+            .configure(configure_routes)
+            .wrap(protect(&config)) // last, so it runs outermost
+    })
+    .bind(("127.0.0.1", 3000))?
+    .run()
+    .await;
 }
 ```
 
-Wrap the router once:
+Four things to know about actix-web:
 
-```rust
-let config = HttpConfig::new(1024 * 1024, Duration::from_secs(30))
-    .cors(CorsConfig {
-        allowed_origins: vec!["https://app.example.com".into()],
-        extra_allowed_headers: vec!["x-step-up-token".into()], // plain strings; invalid names are skipped
-    })
-    // The full route pattern, including any prefix it is nested under.
-    .route_limits(RouteLimits::new("/api/v1/scans", 25 * 1024 * 1024, Duration::from_secs(120)));
+- **Wrap with `protect` last,** so it runs outermost.
+- **Register each path once with `web::resource`.** The `.route(..)` shortcut answers a wrong method with 404 instead of 405.
+- **Check logins in middleware.** actix reads a handler's arguments together, so a bad body can answer 400 before a login check answers 401.
+- **Use `test::try_call_service` in tests.** A timeout arrives as an `Err` whose `error_response` is the finished answer.
 
-let app = rachis::http::apply(routes, &config);
-rachis::http::serve(listener, app).await?; // `server` feature: finishes running requests on SIGTERM
+### axum
+
+```toml
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+rachis = { version = "0.3", features = ["axum", "server"] }
 ```
 
-`ClientIp` reads `ProxyTrust` from your state, so add `impl FromRef<AppState> for ProxyTrust`. See [`crates/rachis/examples/quickstart.rs`](crates/rachis/examples/quickstart.rs) for the whole wiring.
+```rust,no_run
+use std::time::Duration;
 
-## ⚙️ Feature reference
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::routing::{get, post};
+use rachis::api::{ApiEnvelope, ApiError};
+use rachis::http::{HttpConfig, RouteLimits, apply, init_tracing, serve};
 
-| Feature (on `rachis`) | Effect |
+async fn show_student(Path(id): Path<u32>) -> Result<ApiEnvelope<String>, ApiError> {
+    if id != 1 {
+        return Err(ApiError::not_found_with_code("No such student.", "STUDENT_NOT_FOUND"));
+    }
+    return Ok(ApiEnvelope::ok("Student found.", "Ada".to_string()));
+}
+
+async fn receive_scan(scan: Bytes) -> ApiEnvelope<usize> {
+    return ApiEnvelope::ok("Scan received.", scan.len());
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    init_tracing("info", false);
+
+    // 1 MB and 30 seconds everywhere, except scans.
+    let config = HttpConfig::new(1024 * 1024, Duration::from_secs(30))
+        .route_limits(RouteLimits::new("/scans", 25 * 1024 * 1024, Duration::from_secs(120)));
+
+    let routes = Router::new().route("/students/{id}", get(show_student)).route("/scans", post(receive_scan));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    return serve(listener, apply(routes, &config)).await; // finishes running requests on SIGTERM
+}
+```
+
+`ClientIp` reads `ProxyTrust` from your state, so add `impl FromRef<AppState> for ProxyTrust` when you use it.
+
+## 🧪 Worked examples
+
+These work with both frameworks. The link after each one goes to its full guide.
+
+### Sign and check a JWT
+
+Feature `jwt`. rachis sets and checks `iat`, `exp`, `iss`, `aud` and `typ`, so your claims cannot use those names. [Guide](crates/rachis-crypto/README.md#jwts)
+
+```rust
+use std::time::Duration;
+
+use rachis::api::ApiError;
+use rachis::crypto::{JwtError, JwtKeys};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct SessionClaims {
+    sub: String,
+}
+
+fn start_session(keys: &JwtKeys, user_id: &str) -> Result<String, JwtError> {
+    let claims = SessionClaims { sub: user_id.to_string() };
+    return keys.sign("access", &claims, Duration::from_secs(900));
+}
+
+fn signed_in_user(keys: &JwtKeys, token: &str) -> Result<String, ApiError> {
+    let session = keys.verify::<SessionClaims>("access", token)?; // a bad token becomes a 401
+    return Ok(session.claims.sub);
+}
+```
+
+### Limit login attempts
+
+Feature `ratelimit`. [Guide](crates/rachis-ratelimit/README.md)
+
+```rust
+use std::time::Duration;
+
+use rachis::api::ApiError;
+use rachis::ratelimit::{Limit, RateLimiter, enforce};
+
+async fn check_login_attempts(limiter: &dyn RateLimiter, ip: &str) -> Result<(), ApiError> {
+    let limit = Limit::new(format!("login:ip:{}", ip), 10, Duration::from_secs(900));
+    enforce(limiter, &[limit]).await?; // over the limit becomes a 429 with Retry-After
+    return Ok(());
+}
+```
+
+### Run a job after a change is saved
+
+Features `pg` and `sqlx`. Copy [`jobs.sql`](crates/rachis-pg/sql/jobs.sql) into a migration first. [Guide](crates/rachis-pg/README.md#jobs)
+
+```rust
+use rachis::api::ApiError;
+use rachis::http::shutdown_signal;
+use rachis::pg::{Job, JobError, JobHandler, JobOptions, Worker, WorkerConfig, enqueue};
+use sqlx::PgPool;
+
+async fn save_scan(pool: &PgPool, scan_id: i64) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO scans (id) VALUES ($1)").bind(scan_id).execute(&mut *tx).await?;
+    enqueue(&mut tx, "read_scan", &scan_id, JobOptions::default()).await?;
+    tx.commit().await?;
+    return Ok(());
+}
+
+struct ReadScan;
+
+#[async_trait::async_trait]
+impl JobHandler for ReadScan {
+    async fn run(&self, job: &Job) -> Result<(), JobError> {
+        let scan_id = job.parse::<i64>()?;
+        println!("reading scan {}", scan_id);
+        return Ok(());
+    }
+}
+
+// Start this once, next to your server.
+async fn run_worker(pool: PgPool) {
+    Worker::new(pool, WorkerConfig::default()).handle("read_scan", ReadScan).run(shutdown_signal()).await;
+}
+```
+
+**A job can run more than once,** for example when a worker stops just before recording that it finished. Every handler must be safe to repeat.
+
+### Apply a repeated request once
+
+Features `pg` and `sqlx`, and [`idempotency.sql`](crates/rachis-pg/sql/idempotency.sql). `IdempotencyKey` is a handler argument in both frameworks. [Guide](crates/rachis-pg/README.md#idempotency-keys)
+
+```rust
+use rachis::api::ApiError;
+use rachis::pg::{Idempotency, IdempotencyKey, begin_idempotent, finish_idempotent};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+async fn create_order(pool: &PgPool, key: &IdempotencyKey, body: &[u8]) -> Result<(u16, Value), ApiError> {
+    let scope = "client-1:create_order";
+    let mut tx = pool.begin().await?;
+    if let Idempotency::Replay { status, response } = begin_idempotent(&mut tx, scope, key, body).await? {
+        return Ok((status, response)); // already done: send the same answer
+    }
+
+    let order = json!({ "id": 1 }); // make your change here, using `tx`
+    finish_idempotent(&mut tx, scope, key, 201, &order).await?;
+    tx.commit().await?;
+    return Ok((201, order));
+}
+```
+
+### Return a page of results
+
+Feature `sqlx`. [Guide](crates/rachis-api/README.md#pages)
+
+```rust
+use rachis::api::{ApiError, Page, PageQuery};
+use sqlx::PgPool;
+
+async fn list_students(pool: &PgPool, query: &PageQuery) -> Result<Page<String>, ApiError> {
+    let request = query.resolve::<i64>(20, 100)?; // default limit, largest limit
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, name FROM students WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2")
+            .bind(request.after)
+            .bind(request.fetch_limit())
+            .fetch_all(pool)
+            .await?;
+
+    let page = Page::from_rows(rows, request.limit, |(id, _)| *id)?;
+    return Ok(page.map(|(_, name)| name));
+}
+```
+
+### Send and receive webhooks
+
+Feature `webhook`. Check the raw body, before parsing it. [Guide](crates/rachis-crypto/README.md#webhooks)
+
+```rust
+use std::time::Duration;
+
+use rachis::crypto::{WebhookError, sign_webhook, verify_webhook};
+
+fn signature_header(secret: &str, now: u64, body: &[u8]) -> String {
+    return sign_webhook(secret, now, body); // t=<unix seconds>,v1=<hex>
+}
+
+fn check_webhook(secret: &str, header: &str, body: &[u8], now: u64) -> Result<(), WebhookError> {
+    return verify_webhook(&[secret], header, body, now, Duration::from_secs(300));
+}
+```
+
+### Store a file
+
+Feature `local`, or `r2` for Cloudflare. [Guide](crates/rachis-providers/README.md#files)
+
+```rust
+use rachis::providers::{ContentDisposition, StorageError, StorageProvider};
+
+async fn save_scan(files: &dyn StorageProvider, scan: Vec<u8>) -> Result<String, StorageError> {
+    let key = "cases/42/scan.jpg";
+    files.put(key, scan, "image/jpeg").await?;
+    return files.presigned_url(key, ContentDisposition::Inline, "scan.jpg").await; // lasts five minutes
+}
+```
+
+Local links point at a route in your own app, which must call `verify_link` before serving the file.
+
+### Check an authenticator code
+
+Feature `totp`. [Guide](crates/rachis-crypto/README.md#authenticator-codes)
+
+```rust
+use rachis::api::ApiError;
+use rachis::crypto::TotpSecret;
+
+fn check_code(secret: &TotpSecret, code: &str, now: u64, last_used_step: Option<u64>) -> Result<u64, ApiError> {
+    // Save the returned step and pass it next time, so a code never works twice.
+    return secret.verify(code, now, last_used_step).ok_or_else(|| ApiError::bad_request("That code is not right."));
+}
+```
+
+Store the secret encrypted, which `SealKeys` in the `seal` feature does.
+
+## ⚙️ Reference
+
+### Features
+
+Nothing is on by default.
+
+| Feature | What it adds |
 | --- | --- |
-| `api` (default) | `rachis::api` |
-| `http` (default) | `rachis::http`; implies `api` |
-| `crypto` | `rachis::crypto` |
+| `actix` | `rachis::api` and `rachis::http` for actix-web |
+| `axum` | `rachis::api` and `rachis::http` for axum |
+| `server` | `init_tracing` and `shutdown_signal`, plus `serve` and `serve_until` with `axum` |
+| `crypto` | `rachis::crypto`: password hashing and random tokens |
+| `jwt`, `webhook`, `totp`, `seal` | JWTs, webhook signatures, authenticator codes and encryption. Each turns on `crypto` |
 | `ratelimit` | `rachis::ratelimit` |
-| `providers` | `rachis::providers` |
-| `axum` (default) | the axum adapter for `api` and `http`: `IntoResponse`, `apply`, extractors, `HeaderMap` cookie helpers |
-| `pg` | `rachis::pg`: jobs and idempotency keys. Not in `full`, because it brings in a database driver |
-| `full` | every module except `pg`, plus `axum` |
-| `sqlx`, `argon2` | `From` conversions into `ApiError` |
-| `jwt` | `JwtKeys`, plus a `From` conversion for `jsonwebtoken` errors. Turns on `crypto` |
-| `webhook` | `sign_webhook`, `verify_webhook` and plain HMAC checks. Turns on `crypto` |
-| `totp` | `TotpSecret` and recovery codes. Turns on `crypto` |
-| `seal` | `SealKeys`, encryption for stored secrets. Turns on `crypto` |
-| `server` | `serve`, `serve_until`, `shutdown_signal` and `init_tracing` |
-| `openapi` | `utoipa::ToSchema` on `ErrorBody` and `ApiEnvelope` |
-| `redis` | `RedisRateLimiter` |
-| `mailtrap`, `termii`, `paystack`, `r2`, `local` | the matching concrete provider |
+| `redis` | `RedisRateLimiter`, and `ratelimit` |
+| `providers` | `rachis::providers`: the traits and development versions |
+| `mailtrap`, `termii`, `paystack`, `r2`, `local` | The provider of that name, and `providers` |
+| `pg` | `rachis::pg`: background jobs and idempotency keys |
+| `full` | `api`, `http`, `crypto`, `ratelimit` and `providers`. No framework, and no database driver |
+| `sqlx`, `argon2` | Turns that library's errors into a 500, so `?` works on them. `jwt` does the same for `jsonwebtoken` |
+| `openapi` | `utoipa::ToSchema` on the response and page types |
+| `api`, `http` | Those two without a framework, for writing your own adapter |
+
+### Response shapes
+
+| Answer | Body |
+| --- | --- |
+| 2xx | `{ "message", "data", "success": true }` |
+| 204, 205 and 3xx | No body |
+| 4xx and 5xx | `{ "message", "success": false, "code"?, "data"?, "fields"? }` |
+
+Clients should branch on `code`, never on `message`.
+
+### Error codes rachis sets
+
+Your app adds its own next to these.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `INVALID_CREDENTIALS` | 401 | Any failed login |
+| `INVALID_TOKEN` | 401 | A JWT is expired, altered or of another type |
+| `RATE_LIMITED` | 429 | Over a rate limit |
+| `VALIDATION_FAILED` | 422 | One or more fields are wrong; see `fields` |
+| `INVALID_PAGE_LIMIT`, `INVALID_CURSOR` | 400 | A bad page query |
+| `INVALID_CLIENT_TYPE` | 400 | `X-Client-Type` is not `web` or `app` |
+| `IDEMPOTENCY_KEY_REQUIRED` | 400 | The key is missing or unusable |
+| `IDEMPOTENCY_CONFLICT` | 409 | The key was used for a different request |
+| `ROUTE_NOT_FOUND` | 404 | No such route |
+| `METHOD_NOT_ALLOWED` | 405 | The route exists, but not for this method |
+| `REQUEST_TIMEOUT` | 408 | The request took too long |
+| `PAYLOAD_TOO_LARGE` | 413 | The body is over its limit |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The wrong content type |
+| `INVALID_BODY` | 422 | The body does not fit the expected type |
+| `BAD_REQUEST` | 400 | Any other request the framework refused |
+
+### Worker defaults
+
+| Setting | Default |
+| --- | --- |
+| Jobs at once | 4 |
+| Looks for new jobs | Every 2 seconds |
+| Another worker takes over a dead one's job | After 1 minute |
+| Attempts | 5 |
+| Wait before a retry | From 10 seconds, doubling up to 1 hour |
+
+### Environment variables
+
+rachis never reads your settings. Your app reads them and passes them in. There are two exceptions:
+
+```sh
+# Read by init_tracing. Overrides the filter passed in code.
+RUST_LOG=my_app=info,sqlx=warn
+
+# Read only by the rachis-pg tests. Use a throwaway database.
+TEST_DATABASE_URL=postgres://postgres:rachis@localhost:5499/postgres
+```
 
 ## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    api[rachis-api]
-    http[rachis-http] --> api
-    crypto[rachis-crypto] -. feature api .-> api
-    ratelimit[rachis-ratelimit] -. feature api .-> api
-    providers[rachis-providers]
-    umbrella[rachis] --> api & http & crypto & ratelimit & providers
+    app[Your app] --> umbrella[rachis]
+    umbrella --> api & http & crypto & ratelimit & providers & pg
+    http[rachis-http] --> api[rachis-api]
+    pg[rachis-pg] --> api
+    crypto[rachis-crypto] -.-> api
+    ratelimit[rachis-ratelimit] -.-> api
+    providers[rachis-providers] -.-> crypto
 ```
 
-`rachis-api` depends on no other rachis crate. Each other crate converts its own error into `ApiError`, because Rust's orphan rule would stop an app from writing that conversion once both types live outside it. For any other error, use `.map_err(ApiError::internal)`.
+Dotted lines are optional.
 
-**Core and adapters.** `rachis-api` and `rachis-http` have no framework dependency in their core. `ApiError::render()`, `ApiResponse::render()` and `ApiRedirect::render()` reduce a response to a `u16` status, string headers and JSON body bytes; `ClientIp::resolve`, `ClientType::from_header`, `cookies::build_set_cookie` and `cookies::find_cookie` work on plain values. The `axum` feature is a thin adapter that only translates those results, so another framework means another adapter, not a rewrite. Build with `--no-default-features` and neither crate pulls in axum or tower-http.
+**Core and adapters.** The rules in `rachis-api` and `rachis-http` do not depend on a framework. For example, `ApiError::render()` returns a status, a body and a `Retry-After` value. The `axum` and `actix` features only translate those results, so another framework needs another adapter, not a rewrite.
 
-Core and adapter APIs differ in three places:
+**Errors.** Each crate converts its own errors into `ApiError`, because Rust does not let an app write that conversion between two types it does not own.
 
-| Core | With `axum` |
-| --- | --- |
-| `ApiError::status_code() -> u16`, `ApiError::from_status_code(u16, ..)` | also `status() -> StatusCode`, `from_status(StatusCode, ..)` |
-| `.header(name, value)` on `ApiResponse` and `ApiRedirect` takes strings; an invalid name or value becomes a 500 when sent | same |
-| `CorsConfig::extra_allowed_headers: Vec<String>` | same |
+**Middleware order,** outermost first: request id, log span, CORS, framework error rewrite, timeout and body limit, security headers.
 
-The middleware order, outermost first: request id, tracing span, CORS, error body rewrite, timeout, body limits, security headers.
-
-## 🛠️ Planned
-
-actix-web support is next, because Amanu and Ofin are moving to it. [docs/PLAN.md](docs/PLAN.md) lists what is waiting for a product to need it, and [docs/ADOPTION.md](docs/ADOPTION.md) how each product moves onto rachis.
+**Your database stays yours.** `rachis-pg` runs no migrations. You copy its SQL and add whatever schema or row level security you use.
 
 ## 🎯 What belongs here
 
-Something is added when two products need it, or one needs it now, and it carries no product rules.
+Something is added when both are true:
 
-Roles, permissions, tenant scoping, session tables and business schemas stay in each product.
+1. Two products need it, or one needs it now.
+2. It carries no product rules.
+
+Roles, permissions, tenant rules, session tables and business schemas stay in each product.
 
 ## 🚧 Current limits
 
-- Stored files are held in memory while they are saved or read, so very large files are not a good fit yet.
-- `LocalStorageProvider` does not keep a file's content type. The app stores it with its own record.
-- `PaymentProvider` starts a checkout and verifies webhooks. It has no refunds, transfers or subaccounts.
+- Files are held in memory while they are saved or read, so very large files are not a good fit.
+- `LocalStorageProvider` does not keep a file's content type. Store it with your own record.
+- `PaymentProvider` starts checkouts and verifies webhooks. It has no refunds, transfers or subaccounts.
+- `rachis-pg` needs Postgres. SQLite is not supported.
 - `Log*` providers are for development only. `LogEmailProvider` logs whole messages, including reset codes, and `LogPaymentProvider` accepts every webhook signature.
 
-## 🧩 Conventions
+## 🛠️ Planned
 
-- No crate depends on an application's `AppState`. Each takes its own small config struct.
-- Heavy or optional dependencies sit behind feature flags, so a crate pulls only what a project uses.
-- Explicit `return` is the house style; clippy's `needless_return` lint is allowed crate-wide.
-- Section dividers in source use `// === Name`.
+No new features are scheduled. [docs/PLAN.md](docs/PLAN.md) lists the ideas waiting for a product to need them, and [docs/ADOPTION.md](docs/ADOPTION.md) covers moving each Zunetra backend onto rachis.
 
 ## 🩺 Troubleshooting
 
-**`fatal: mismatched algorithms: client sha1; server sha256`**: the remote was created with SHA-256 object format. Recreate it with the default SHA-1. Cargo git dependencies need a SHA-1 repository.
+| Problem | Cause and fix |
+| --- | --- |
+| A large upload gets a 413 | Add `RouteLimits` for that route, using its full pattern with every prefix, such as `/api/v1/scans/{id}`. A pattern that matches nothing is ignored |
+| An upload gets a 408 on a slow connection | The timeout includes receiving the body. Raise it in the same `RouteLimits` |
+| Everyone shares one rate limit | The app is behind a proxy, so every caller has its address. Set `ProxyTrust(true)`, but only if the proxy overwrites `X-Forwarded-For` |
+| A wrong method gives 404 on actix | Use `web::resource` once per path, not `.route(..)` |
+| `rachis::api` or `rachis::http` is not found | Nothing is on by default. Add `actix` or `axum` |
+| `rachis-pg` cannot find its tables | Copy the SQL into a migration, and check the connection's `search_path` |
+| The `rachis-pg` tests say "ignored" | They need a database. See [Contributing](#-contributing) |
 
 ## 🤝 Contributing
 
-- Run `cargo fmt --all`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` before opening a pull request. CI runs the same three.
-- Commits use conventional prefixes (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`) on a single line.
+Run these before opening a pull request:
 
-The `rachis-pg` tests need a throwaway Postgres and are skipped without one:
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+```
+
+The `rachis-pg` tests also need a throwaway Postgres:
 
 ```sh
 docker run --rm -d --name rachis-test-db -e POSTGRES_PASSWORD=rachis -p 5499:5432 postgres:17-alpine
@@ -255,6 +624,15 @@ TEST_DATABASE_URL=postgres://postgres:rachis@localhost:5499/postgres \
   cargo test --workspace --all-features -- --include-ignored
 docker stop rachis-test-db
 ```
+
+The Rust examples in every README are compiled by `cargo test`, so update them when an API changes.
+
+CI runs all of this, checks each feature on its own, builds the docs, and checks Rust 1.88.
+
+- **Commits:** one line with a conventional prefix, such as `feat:`, `fix:`, `refactor:`, `chore:`, `docs:` or `test:`.
+- **Style:** explicit `return`, and `// === Name` for sections in source files.
+- **Dependencies:** heavy or optional ones go behind a feature.
+- **State:** no crate may depend on an app's `AppState`. Each takes its own small config.
 
 ## 📄 License
 

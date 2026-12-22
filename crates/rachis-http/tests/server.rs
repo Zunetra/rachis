@@ -1,5 +1,5 @@
 //! Graceful shutdown over a real connection.
-#![cfg(feature = "server")]
+#![cfg(all(feature = "axum", feature = "server"))]
 
 use std::sync::Arc;
 use std::time::Duration;

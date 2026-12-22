@@ -23,7 +23,7 @@ pub const RATE_LIMITED_MESSAGE: &str = "Too many requests. Please wait and try a
 /// All of them render as `{ message, success: false, code?, data?, fields? }`.
 /// `code` is the stable, machine-readable part: clients branch on it, never on `message`.
 /// 418 is left out because it is not a real status.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 // Variant fields are the same `message` and `code` throughout, documented above.
 #[allow(missing_docs)]
 pub enum ApiError {

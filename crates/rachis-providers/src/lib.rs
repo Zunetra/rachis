@@ -9,6 +9,8 @@
 //!
 //! Concrete providers sit behind features: `mailtrap`, `termii`, `paystack`, `r2` and
 //! `local`.
+// The README is the guide. Including it here puts it on docs.rs and compiles its examples as doctests.
+#![cfg_attr(all(feature = "local", feature = "mailtrap", feature = "paystack", feature = "r2", feature = "termii"), doc = include_str!("../README.md"))]
 
 pub mod email;
 pub mod payment;

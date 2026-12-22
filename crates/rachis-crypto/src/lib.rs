@@ -8,6 +8,8 @@
 //! - Feature `totp`: `TotpSecret` for authenticator apps, and recovery codes.
 //! - Feature `seal`: `SealKeys`, encryption for secrets the app must read back.
 //! - Feature `webhook`: `sign_webhook`, `verify_webhook` and plain HMAC checks.
+// The README is the guide. Including it here puts it on docs.rs and compiles its examples as doctests.
+#![cfg_attr(all(feature = "jwt", feature = "seal", feature = "totp", feature = "webhook"), doc = include_str!("../README.md"))]
 
 #[cfg(feature = "jwt")]
 mod jwt;

@@ -1,10 +1,84 @@
 # rachis-ratelimit
 
-Rate limiting for Rust web services, with in-memory and Redis backends.
+Rate limits for Rust web backends, counted in memory or in Redis. It works with any framework.
 
-- `RateLimiter` trait with `MemoryRateLimiter`, and `RedisRateLimiter` behind the `redis` feature.
-- `enforce`: checks several `Limit`s at once and fails open when the backend is down.
+## Feature flags
 
-Feature `api` (default) converts `RateLimited` into a 429 `ApiError` with `Retry-After`.
+Nothing is on by default. The in-memory limiter is always there.
 
-See the [repository README](https://github.com/Zunetra/rachis#readme) for the full picture. Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).
+| Feature | What it adds |
+| --- | --- |
+| `api` | Turns `RateLimited` into a 429 `rachis_api::ApiError` with `Retry-After`, so `?` works in handlers |
+| `redis` | `RedisRateLimiter`, which shares one count between all your servers |
+
+```toml
+rachis-ratelimit = { version = "0.3", features = ["api", "redis"] }
+```
+
+## How it works
+
+1. Pick a backend at startup and keep it in your app state as `Arc<dyn RateLimiter>`.
+2. Name what you are counting with a key, such as `login:ip:203.0.113.9`.
+3. Call `enforce` with every limit that applies. The first one exceeded stops the request.
+
+```rust,no_run
+use std::sync::Arc;
+use std::time::Duration;
+
+use rachis_api::ApiError;
+use rachis_ratelimit::{Limit, MemoryRateLimiter, RateLimiter, RedisRateLimiter, enforce};
+
+async fn choose_limiter(redis_url: Option<&str>) -> Result<Arc<dyn RateLimiter>, Box<dyn std::error::Error>> {
+    return match redis_url {
+        Some(url) => Ok(Arc::new(RedisRateLimiter::connect(url).await?)),
+        None => Ok(Arc::new(MemoryRateLimiter::default())),
+    };
+}
+
+async fn check_login_attempts(limiter: &dyn RateLimiter, ip: &str, email: &str) -> Result<(), ApiError> {
+    let window = Duration::from_secs(900);
+    enforce(
+        limiter,
+        &[Limit::new(format!("login:ip:{}", ip), 20, window), Limit::new(format!("login:email:{}", email), 5, window)],
+    )
+    .await?;
+    return Ok(());
+}
+```
+
+## Choosing a backend
+
+| Backend | Use it for |
+| --- | --- |
+| `MemoryRateLimiter` | Development, tests, and apps that run as one process |
+| `RedisRateLimiter` | Two or more servers. Keys start with `rl:` |
+
+With actix-web, build the limiter once outside `HttpServer::new`. A limiter built inside it is created again for every worker, and each keeps its own count.
+
+## Good to know
+
+- **Fixed windows.** A count resets when its window ends, so a caller can use up one window and start the next straight away.
+- **It lets requests through when Redis is down,** and logs an error. An outage should not lock everyone out.
+- **Do not protect secrets with it alone.** Count wrong one-time codes in your database, where an outage cannot reset or skip them.
+- **`Retry-After` is the full window,** so waiting that long is always enough.
+
+## Your own backend
+
+```rust
+use std::time::Duration;
+
+use rachis_ratelimit::{RateLimitError, RateLimiter};
+
+struct NoLimits;
+
+#[async_trait::async_trait]
+impl RateLimiter for NoLimits {
+    async fn hit(&self, _key: &str, _window: Duration) -> Result<u64, RateLimitError> {
+        return Ok(1);
+    }
+}
+```
+
+`hit` records one request and returns how many the key has made in the current window.
+
+Part of [rachis](https://github.com/Zunetra/rachis#readme). Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).

@@ -70,6 +70,8 @@ jobs:
         run: cargo hack check --workspace --each-feature --no-dev-deps
       - name: Test the framework-free core
         run: cargo test -p rachis-api -p rachis-http --no-default-features
+      - name: Test the actix-web adapter without axum
+        run: cargo test -p rachis-api -p rachis-http --no-default-features --features rachis-api/actix,rachis-http/actix,rachis-http/server
 
   # Broken intra-doc links fail here, before docs.rs sees them.
   docs:

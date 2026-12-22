@@ -38,7 +38,7 @@ serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [features]
-default = ["api"]
+default = []
 api = ["dep:rachis-api"]
 jwt = ["dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
 webhook = ["dep:hmac"]

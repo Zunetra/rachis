@@ -3,6 +3,8 @@
 //! A fixed-window counter behind the [`RateLimiter`] trait: [`MemoryRateLimiter`] for
 //! development and tests, `RedisRateLimiter` (feature `redis`) so every instance shares
 //! one count in production. [`enforce`] checks a set of [`Limit`]s in one call.
+// The README is the guide. Including it here puts it on docs.rs and compiles its examples as doctests.
+#![cfg_attr(all(feature = "api", feature = "redis"), doc = include_str!("../README.md"))]
 
 use std::collections::HashMap;
 use std::sync::Mutex;

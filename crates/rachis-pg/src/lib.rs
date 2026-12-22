@@ -5,6 +5,8 @@
 //!
 //! Your app owns its migrations. Copy [`JOBS_SQL`] and [`IDEMPOTENCY_SQL`] into one, and add
 //! whatever schema or row level security it uses. Tables are found through the `search_path`.
+// The README is the guide. Including it here puts it on docs.rs and compiles its examples as doctests.
+#![cfg_attr(all(feature = "actix", feature = "axum"), doc = include_str!("../README.md"))]
 
 mod idempotency;
 mod jobs;

@@ -1,6 +1,6 @@
 [package]
 name = "rachis"
-description = "The shared backbone for Rust web backends: errors, responses, middleware, crypto, rate limiting and providers"
+description = "The shared backbone for Rust web backends: errors, responses, middleware, crypto, rate limiting, jobs and providers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ homepage.workspace = true
 rust-version.workspace = true
 documentation = "https://docs.rs/rachis"
 readme = "README.md"
-keywords = ["axum", "backend", "api", "middleware", "conventions"]
+keywords = ["axum", "actix-web", "backend", "api", "middleware"]
 categories = ["web-programming::http-server"]
 
 # docs.rs builds with every feature so feature-gated items are documented.
@@ -24,12 +24,13 @@ workspace = true
 rachis-api = { workspace = true, optional = true }
 rachis-http = { workspace = true, optional = true }
 rachis-crypto = { workspace = true, optional = true, features = ["api"] }
-rachis-ratelimit = { workspace = true, optional = true }
+rachis-ratelimit = { workspace = true, optional = true, features = ["api"] }
 rachis-providers = { workspace = true, optional = true }
 rachis-pg = { workspace = true, optional = true }
 
 [features]
-default = ["api", "http", "axum"]
+# Nothing is on by default: every app lists what it uses.
+default = []
 api = ["dep:rachis-api"]
 http = ["dep:rachis-http", "api"]
 crypto = ["dep:rachis-crypto"]
@@ -37,10 +38,11 @@ ratelimit = ["dep:rachis-ratelimit"]
 providers = ["dep:rachis-providers"]
 # Not part of `full`, because it brings in a database driver.
 pg = ["dep:rachis-pg", "api"]
-full = ["api", "http", "crypto", "ratelimit", "providers", "axum"]
+full = ["api", "http", "crypto", "ratelimit", "providers"]
 
-# The framework adapter for api and http. On by default; turn it off for the framework-free core.
-axum = ["rachis-api?/axum", "rachis-http?/axum", "rachis-pg?/axum"]
+# Pick a framework. Each turns on http and api, and the adapter for pg when that is on too.
+actix = ["http", "rachis-api/actix", "rachis-http/actix", "rachis-pg?/actix"]
+axum = ["http", "rachis-api/axum", "rachis-http/axum", "rachis-pg?/axum"]
 
 # Pass-through features.
 sqlx = ["api", "rachis-api/sqlx"]
@@ -49,7 +51,7 @@ jwt = ["api", "crypto", "rachis-api/jwt", "rachis-crypto/jwt"]
 webhook = ["crypto", "rachis-crypto/webhook"]
 totp = ["crypto", "rachis-crypto/totp"]
 seal = ["crypto", "rachis-crypto/seal"]
-server = ["http", "axum", "rachis-http/server"]
+server = ["http", "rachis-http/server"]
 openapi = ["api", "rachis-api/openapi"]
 redis = ["ratelimit", "rachis-ratelimit/redis"]
 mailtrap = ["providers", "rachis-providers/mailtrap"]
@@ -59,10 +61,18 @@ r2 = ["providers", "rachis-providers/r2"]
 local = ["providers", "rachis-providers/local"]
 
 [dev-dependencies]
+actix-web = { workspace = true, features = ["macros"] }
 axum = { workspace = true, features = ["json", "tokio", "http1", "query"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
 serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = { workspace = true }
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
 
 [[example]]
 name = "quickstart"
-required-features = ["full", "jwt", "local", "server", "webhook"]
+required-features = ["axum", "full", "jwt", "local", "server", "webhook"]
+
+[[example]]
+name = "quickstart_actix"
+required-features = ["actix", "crypto", "ratelimit", "server"]
