@@ -12,7 +12,7 @@ Nothing is on by default. The in-memory limiter is always there.
 | `redis` | `RedisRateLimiter`, which shares one count between all your servers |
 
 ```toml
-rachis-ratelimit = { version = "0.4", features = ["api", "redis"] }
+rachis-ratelimit = { version = "0.5", features = ["api", "redis"] }
 ```
 
 ## How it works
@@ -60,25 +60,25 @@ With actix-web, build the limiter once outside `HttpServer::new`. A limiter buil
 - **Fixed windows.** A count resets when its window ends, so a caller can use up one window and start the next straight away.
 - **It lets requests through when Redis is down,** and logs an error. An outage should not lock everyone out.
 - **Do not protect secrets with it alone.** Count wrong one-time codes in your database, where an outage cannot reset or skip them.
-- **`Retry-After` is the full window,** so waiting that long is always enough.
+- **`Retry-After` is the time left in the window,** rounded up to a whole second.
 
 ## Your own backend
 
 ```rust
 use std::time::Duration;
 
-use rachis_ratelimit::{RateLimitError, RateLimiter};
+use rachis_ratelimit::{Hit, RateLimitError, RateLimiter};
 
 struct NoLimits;
 
 #[async_trait::async_trait]
 impl RateLimiter for NoLimits {
-    async fn hit(&self, _key: &str, _window: Duration) -> Result<u64, RateLimitError> {
-        return Ok(1);
+    async fn hit(&self, _key: &str, window: Duration) -> Result<Hit, RateLimitError> {
+        return Ok(Hit { count: 1, resets_in: window });
     }
 }
 ```
 
-`hit` records one request and returns how many the key has made in the current window.
+`hit` records one request. It returns how many the key has made in the current window, and how long until that window ends.
 
 Part of [rachis](https://github.com/Zunetra/rachis#readme). Licensed under [MIT](https://github.com/Zunetra/rachis/blob/main/LICENSE).

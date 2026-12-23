@@ -16,13 +16,13 @@ Nothing is on by default.
 
 ```toml
 # actix-web
-rachis-api = { version = "0.4", features = ["actix"] }
+rachis-api = { version = "0.5", features = ["actix"] }
 
 # axum
-rachis-api = { version = "0.4", features = ["axum"] }
+rachis-api = { version = "0.5", features = ["axum"] }
 
 # The core alone
-rachis-api = "0.4"
+rachis-api = "0.5"
 ```
 
 ## What clients see

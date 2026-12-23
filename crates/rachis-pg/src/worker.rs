@@ -1,19 +1,21 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::postgres::PgArguments;
+use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
-use sqlx::{PgPool, Postgres, Row};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, Row};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep};
 use uuid::Uuid;
 
-use crate::jobs::{Job, JobError, JobHandler};
+use crate::jobs::{DeadJobHandler, EnqueueError, Job, JobError, JobHandler};
+use crate::schedule::{Schedule, enqueue_due_run, register_schedule};
 
 const MAX_STORED_ERROR_CHARS: usize = 2000;
+const ABANDONED_ERROR: &str = "The worker stopped before finishing the last attempt";
 
 // === WorkerConfig
 
@@ -54,6 +56,8 @@ pub struct Worker {
     pool: PgPool,
     config: WorkerConfig,
     handlers: HashMap<String, Arc<dyn JobHandler>>,
+    schedules: HashMap<String, Schedule>,
+    dead_job_handler: Option<Arc<dyn DeadJobHandler>>,
 }
 
 struct Claim {
@@ -64,7 +68,7 @@ struct Claim {
 impl Worker {
     /// A worker with no handlers yet.
     pub fn new(pool: PgPool, config: WorkerConfig) -> Self {
-        return Worker { pool, config, handlers: HashMap::new() };
+        return Worker { pool, config, handlers: HashMap::new(), schedules: HashMap::new(), dead_job_handler: None };
     }
 
     /// Runs jobs of `kind` with `handler`. Kinds without a handler are left for other workers.
@@ -73,13 +77,31 @@ impl Worker {
         return self;
     }
 
+    /// Saves a job of `kind` each time `schedule` is due, with a [`ScheduledRun`](crate::ScheduledRun) payload.
+    ///
+    /// Give every worker the same schedules: each run is still saved once. Runs missed while no
+    /// worker was up become a single late one. Needs the table in [`SCHEDULES_SQL`](crate::SCHEDULES_SQL).
+    pub fn schedule(mut self, kind: impl Into<String>, schedule: Schedule) -> Self {
+        self.schedules.insert(kind.into(), schedule);
+        return self;
+    }
+
+    /// Calls `handler` when a job this worker handles is given up, including one whose worker
+    /// stopped during its last attempt.
+    pub fn on_dead(mut self, handler: impl DeadJobHandler + 'static) -> Self {
+        self.dead_job_handler = Some(Arc::new(handler));
+        return self;
+    }
+
     /// Runs until `shutdown` completes, then stops claiming and finishes the jobs it holds.
     pub async fn run<F: Future<Output = ()>>(self, shutdown: F) {
         let concurrency = self.config.concurrency.max(1);
         let mut shutdown = pin!(shutdown);
         let mut running: JoinSet<()> = JoinSet::new();
+        let mut registered = HashSet::new();
         loop {
             while running.try_join_next().is_some() {}
+            self.run_schedules(&mut registered).await;
             if running.len() < concurrency {
                 match self.claim(concurrency - running.len()).await {
                     Ok(claims) => self.start(claims, &mut running),
@@ -97,10 +119,11 @@ impl Worker {
         while running.join_next().await.is_some() {}
     }
 
-    /// Claims one batch, waits for it to finish and returns how many jobs it held.
+    /// Saves the scheduled jobs that are due, claims one batch, waits for it to finish and returns how many jobs it held.
     ///
     /// For tests, and for apps that run jobs from a schedule instead of a long-lived worker.
     pub async fn run_once(&self) -> Result<usize, sqlx::Error> {
+        self.run_schedules(&mut HashSet::new()).await;
         let claims = self.claim(self.config.concurrency.max(1)).await?;
         let claimed = claims.len();
         let mut running = JoinSet::new();
@@ -116,23 +139,38 @@ impl Worker {
         }
     }
 
+    // === Schedules
+
+    // One broken schedule, such as an unknown time zone, must not stop the others or the jobs.
+    async fn run_schedules(&self, registered: &mut HashSet<String>) {
+        for (kind, schedule) in &self.schedules {
+            if let Err(err) = self.run_schedule(kind, schedule, registered).await {
+                tracing::error!(error = %err, kind, "Could not run a schedule, trying again");
+            }
+        }
+    }
+
+    async fn run_schedule(
+        &self,
+        kind: &str,
+        schedule: &Schedule,
+        registered: &mut HashSet<String>,
+    ) -> Result<(), EnqueueError> {
+        if !registered.contains(kind) {
+            register_schedule(&self.pool, kind, schedule).await?;
+            registered.insert(kind.to_string());
+        }
+        return enqueue_due_run(&self.pool, kind, schedule).await;
+    }
+
     // === Claims
 
     // The claim commits before any job runs, so a slow handler never holds a lock or a connection.
     async fn claim(&self, limit: usize) -> Result<Vec<Claim>, sqlx::Error> {
         let kinds: Vec<String> = self.handlers.keys().cloned().collect();
+        self.give_up_abandoned_jobs(&kinds).await?;
+
         let mut tx = self.pool.begin().await?;
-
-        sqlx::query(
-            "UPDATE rachis_jobs
-             SET status = 'dead', finished_at = now(), claim_token = NULL, claimed_until = NULL,
-                 last_error = 'The worker stopped before finishing the last attempt'
-             WHERE status = 'running' AND claimed_until < now() AND attempts >= max_attempts AND kind = ANY($1)",
-        )
-        .bind(&kinds)
-        .execute(&mut *tx)
-        .await?;
-
         let token = Uuid::now_v7();
         let rows = sqlx::query(
             "WITH due AS (
@@ -157,15 +195,8 @@ impl Worker {
         .await?;
 
         let mut claims = Vec::with_capacity(rows.len());
-        for row in rows {
-            let job = Job {
-                id: row.try_get("id")?,
-                kind: row.try_get("kind")?,
-                payload: row.try_get("payload")?,
-                attempt: row.try_get::<i32, _>("attempts")?.unsigned_abs(),
-                max_attempts: row.try_get::<i32, _>("max_attempts")?.unsigned_abs(),
-            };
-            claims.push(Claim { job, token });
+        for row in &rows {
+            claims.push(Claim { job: job_from_row(row)?, token });
         }
         tx.commit().await?;
         return Ok(claims);
@@ -243,7 +274,7 @@ impl Worker {
             .bind(job.id)
             .bind(claim.token),
             Err(err) if err.retry && job.attempt < job.max_attempts => {
-                let delay = retry_delay(&self.config, job.attempt, rand::random::<f64>());
+                let delay = retry_delay(&self.config, job.attempt, rand::random::<f64>()).max(err.wait);
                 tracing::warn!(error = %err, job_id = %job.id, kind = job.kind, attempt = job.attempt, "Job failed, will retry");
                 sqlx::query(
                     "UPDATE rachis_jobs
@@ -256,23 +287,108 @@ impl Worker {
                 .bind(storable(&err.message))
                 .bind(delay.as_secs_f64())
             }
-            Err(err) => {
-                tracing::error!(error = %err, job_id = %job.id, kind = job.kind, attempt = job.attempt, "Job failed for good");
-                sqlx::query(
-                    "UPDATE rachis_jobs
-                     SET status = 'dead', finished_at = now(), claim_token = NULL, claimed_until = NULL, last_error = $3
-                     WHERE id = $1 AND claim_token = $2",
-                )
-                .bind(job.id)
-                .bind(claim.token)
-                .bind(storable(&err.message))
-            }
+            Err(err) => return self.give_up(claim, &err).await,
         };
         return Ok(query.execute(&self.pool).await?.rows_affected() == 1);
+    }
+
+    // === Giving up
+
+    async fn give_up(&self, claim: &Claim, err: &JobError) -> Result<bool, sqlx::Error> {
+        let job = &claim.job;
+        tracing::error!(error = %err, job_id = %job.id, kind = job.kind, attempt = job.attempt, "Job failed for good");
+        let last_error = storable(&err.message);
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query(
+            "UPDATE rachis_jobs
+             SET status = 'dead', finished_at = now(), claim_token = NULL, claimed_until = NULL, last_error = $3
+             WHERE id = $1 AND claim_token = $2",
+        )
+        .bind(job.id)
+        .bind(claim.token)
+        .bind(&last_error)
+        .execute(&mut *tx)
+        .await?;
+        let still_owned = result.rows_affected() == 1;
+        if still_owned {
+            self.report_dead_job(&mut tx, job, &last_error).await?;
+        }
+        tx.commit().await?;
+        return Ok(still_owned);
+    }
+
+    // Its own task, so a panic in the app's handler cannot stop the worker from claiming other jobs.
+    async fn give_up_abandoned_jobs(&self, kinds: &[String]) -> Result<(), sqlx::Error> {
+        let worker = self.clone();
+        let kinds = kinds.to_vec();
+        let mut task = JoinSet::new();
+        task.spawn(async move { worker.mark_abandoned_jobs_dead(&kinds).await });
+        if let Some(Ok(result)) = task.join_next().await {
+            return result;
+        }
+        tracing::error!("The dead job handler panicked, its jobs will be tried again");
+        return Ok(());
+    }
+
+    // One job per transaction, so a handler that panics on one of them does not hold back the rest already done.
+    async fn mark_abandoned_jobs_dead(&self, kinds: &[String]) -> Result<(), sqlx::Error> {
+        loop {
+            let mut tx = self.pool.begin().await?;
+            let row = sqlx::query(
+                "WITH abandoned AS (
+                    SELECT id FROM rachis_jobs
+                    WHERE status = 'running' AND claimed_until < now() AND attempts >= max_attempts AND kind = ANY($1)
+                    ORDER BY claimed_until
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE rachis_jobs j
+                 SET status = 'dead', finished_at = now(), claim_token = NULL, claimed_until = NULL, last_error = $2
+                 FROM abandoned WHERE j.id = abandoned.id
+                 RETURNING j.id, j.kind, j.payload, j.attempts, j.max_attempts",
+            )
+            .bind(kinds)
+            .bind(ABANDONED_ERROR)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(row) = row else {
+                return Ok(());
+            };
+            let job = job_from_row(&row)?;
+            tracing::error!(job_id = %job.id, kind = job.kind, attempt = job.attempt, "Job was abandoned on its last attempt");
+            self.report_dead_job(&mut tx, &job, ABANDONED_ERROR).await?;
+            tx.commit().await?;
+        }
+    }
+
+    // The savepoint keeps a failing handler from undoing the `dead` mark, which would run the job again.
+    async fn report_dead_job(&self, conn: &mut PgConnection, job: &Job, last_error: &str) -> Result<(), sqlx::Error> {
+        let Some(handler) = &self.dead_job_handler else {
+            return Ok(());
+        };
+        let mut savepoint = conn.begin().await?;
+        match handler.job_died(&mut savepoint, job, last_error).await {
+            Ok(()) => savepoint.commit().await?,
+            Err(err) => {
+                tracing::error!(error = %err, job_id = %job.id, kind = job.kind, "The dead job handler failed");
+                savepoint.rollback().await?;
+            }
+        }
+        return Ok(());
     }
 }
 
 // === Helpers
+
+fn job_from_row(row: &PgRow) -> Result<Job, sqlx::Error> {
+    return Ok(Job {
+        id: row.try_get("id")?,
+        kind: row.try_get("kind")?,
+        payload: row.try_get("payload")?,
+        attempt: row.try_get::<i32, _>("attempts")?.unsigned_abs(),
+        max_attempts: row.try_get::<i32, _>("max_attempts")?.unsigned_abs(),
+    });
+}
 
 // Doubles per attempt, then lands between half and all of that, so jobs that failed together do not return together.
 fn retry_delay(config: &WorkerConfig, attempt: u32, jitter: f64) -> Duration {

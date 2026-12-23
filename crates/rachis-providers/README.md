@@ -15,7 +15,7 @@ Nothing is on by default. The traits and the `Log*` development versions are alw
 | `local` | `LocalStorageProvider`, for this machine's disk | `StorageProvider` |
 
 ```toml
-rachis-providers = { version = "0.4", features = ["mailtrap", "r2"] }
+rachis-providers = { version = "0.5", features = ["mailtrap", "r2"] }
 ```
 
 ## How it works
@@ -48,6 +48,34 @@ async fn send_welcome(email: &dyn EmailProvider, to: &str) -> Result<Option<Stri
 ```
 
 **Never use `Log*` providers in production, and refuse to start with them, as above.** `LogEmailProvider` and `LogNotificationProvider` write whole messages to the logs, including reset codes. `LogPaymentProvider` accepts every webhook signature.
+
+## When a call fails
+
+`EmailError`, `NotificationError` and `PaymentError` are all the same type, `ProviderError`. Each kind says what to do next:
+
+| Error | Meaning | What to do |
+| --- | --- | --- |
+| `Rejected` | The request was refused, such as a wrong address | Stop. It will never work |
+| `Temporary` | The provider was busy or unreachable, and did nothing | Try again, after `retry_after` when it is set |
+| `Credentials` | Your account was refused: a wrong key, or an unpaid balance | Stop, and alert someone |
+| `Unknown` | It timed out or broke halfway, so it may have worked | A repeated message is usually fine. **Never repeat a payment without checking first** |
+
+```rust
+use std::time::Duration;
+
+use rachis_providers::ProviderError;
+
+fn wait_before_retry(err: &ProviderError) -> Option<Duration> {
+    return match err {
+        ProviderError::Temporary { retry_after, .. } => Some(retry_after.unwrap_or(Duration::from_secs(10))),
+        _ => None,
+    };
+}
+```
+
+The text inside is for your logs. It can repeat what the provider said, so do not show it to customers.
+
+Mailtrap, Termii and Paystack calls give up after 30 seconds, or after 5 when the provider cannot be reached.
 
 ## Email with Mailtrap
 
@@ -109,6 +137,29 @@ async fn read_if_present(files: &dyn StorageProvider, key: &str) -> Result<Optio
 - **Deleting a missing file succeeds,** so a cleanup can safely run again.
 - **Files are held in memory** while they are saved or read.
 
+### Public files
+
+For files anyone may see, such as product photos. They keep one address for good, and browsers may cache them for a year.
+
+```rust
+use rachis_providers::{StorageError, StorageProvider};
+
+async fn save_product_photo(files: &dyn StorageProvider, photo: Vec<u8>) -> Result<String, StorageError> {
+    let key = "products/7/019b2f.jpg";
+    files.put_public(key, photo, "image/jpeg").await?;
+    return files.public_url(key); // no expiry, no signature
+}
+```
+
+- **They are off until you set them up,** and return `StorageError::PublicFilesOff`.
+- **They are kept apart from private files.** `get`, `delete` and `presigned_url` never see them. Remove one with `delete_public`.
+- **Use a new key when a file changes.** A copy that is already cached is not refreshed, and a deleted one can stay cached.
+
+| Provider | Turn it on with | You also need |
+| --- | --- | --- |
+| `R2Provider` | `with_public_bucket(bucket, base_url)` | A second bucket with your own domain connected. R2 makes whole buckets public, so never use the private one |
+| `LocalStorageProvider` | `with_public_folder(folder, base_url)` | A route that serves `get_public(key)`, with `PUBLIC_CACHE_CONTROL` as its `Cache-Control` header |
+
 ### Files on local disk
 
 For apps that must work offline. A file is written fully before it appears under its key, so a power cut never leaves half of one.
@@ -144,7 +195,7 @@ struct MyMailServer;
 impl EmailProvider for MyMailServer {
     async fn send(&self, to: &str, _subject: &str, _body: &str) -> Result<SendReceipt, EmailError> {
         if !to.contains('@') {
-            return Err(EmailError("that is not an address".to_string()));
+            return Err(EmailError::Rejected("that is not an address".to_string()));
         }
         return Ok(SendReceipt { provider_id: Some("message-1".to_string()) });
     }

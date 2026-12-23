@@ -9,6 +9,7 @@ The designs are in [PLAN.md](PLAN.md).
 - Delete the app's own copy in the same pull request, so two versions never live side by side.
 - Keep the app's error codes. Clients depend on `code`.
 - With 0.4, `?` turns constraint failures into a 409 or 422 instead of a 500. Handle duplicates explicitly on sign-up and invites, so the answer never reveals who has an account.
+- With 0.5, replace `EmailError(text)` with the kind that fits, such as `EmailError::Rejected(text)`, and return a `Hit` from any `RateLimiter` of your own.
 - Before moving password or token code, prove that an existing hash and an existing token still verify.
 - Never run `Log*` providers in production. `LogEmailProvider` writes reset codes to the logs, and `LogPaymentProvider` accepts every webhook signature.
 
@@ -29,7 +30,7 @@ Success and error bodies already have the same basic shape.
 
 - [ ] Replace `src/error.rs` and `src/response.rs`. The constructors differ slightly: `ApiError::NotFound(..)` becomes `ApiError::not_found(..)`, and `Internal(..)` becomes `ApiError::internal(..)`.
 - [ ] Move from axum to actix-web, replacing `src/hardening.rs` with `rachis::http::actix::{extractors, protect}`. Framework errors, such as an unknown route, become JSON, and responses gain a request id.
-- [ ] Replace `src/rate_limit.rs`. National can use Redis; stations stay in memory.
+- [ ] With 0.5: replace `src/rate_limit.rs`. `Retry-After` stays the time left, as it is today. National can use Redis; stations stay in memory.
 - [ ] Replace `src/email.rs`, with Mailtrap on national.
 - [ ] With 0.2: evidence storage, local on stations and R2 on national, and `JwtKeys`.
 - [ ] With 0.2: step-up authentication.
@@ -44,6 +45,7 @@ Its sync, access rules and database code stay in Ofin.
 - [ ] With 0.4: delete its own `sqlx` mapping. `ALREADY_EXISTS` stays the same. `INVALID_REFERENCE` (400) becomes `REFERENCE_CONFLICT` (409), and `INVALID_VALUE` moves from 400 to 422, so update the clients and tests that use them.
 - [ ] With 0.2: `JwtKeys` for staff and shop sessions.
 - [ ] With 0.2: email delivery through `rachis-pg`. Today it sends while holding the database transaction open.
+- [ ] With 0.5: schedules for the evening summary and payment expiry, `on_dead` for operational issues, and public files for product photos.
 
 ## 4. Klassivox
 

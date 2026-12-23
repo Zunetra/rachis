@@ -157,7 +157,7 @@ fn configure_routes(service: &mut web::ServiceConfig) {
         name: "rachis-pg",
         section: "Data",
         summary: "Background jobs and idempotency keys, stored in Postgres.",
-        about: "Save a job in the same transaction as your change, so the job exists only if the change does. A worker claims it and runs your handler outside any transaction. Failures retry with backoff until they succeed, or until they are marked dead after the last attempt. Idempotency keys make a repeated request apply once. There is no extra server to run, because the queue is ordinary Postgres tables. Copy `jobs.sql` and `idempotency.sql` into your own migrations.",
+        about: "Save a job in the same transaction as your change, so the job exists only if the change does. A worker claims it and runs your handler outside any transaction. Failures retry with backoff until they succeed, or until they are marked dead after the last attempt. Idempotency keys make a repeated request apply once. There is no extra server to run, because the queue is ordinary Postgres tables. Jobs can also repeat on a schedule, and your app is told when one is given up. Copy `jobs.sql`, `schedules.sql` and `idempotency.sql` into your own migrations.",
         use_when: "Work must run later and survive a restart, or a repeated request must apply once.",
         features: &[
             ("axum", "IdempotencyKey as an axum extractor"),
@@ -177,7 +177,7 @@ fn configure_routes(service: &mut web::ServiceConfig) {
         name: "rachis-providers",
         section: "Data",
         summary: "Email, SMS, payments and file storage, each behind a trait.",
-        about: "Handlers depend on a trait such as EmailProvider, never on one company. At startup you pick the real provider, such as Mailtrap, Termii, Paystack or Cloudflare R2, or the Log version for development. Swapping a provider then changes one line, and your handlers stay the same.",
+        about: "Handlers depend on a trait such as EmailProvider, never on one company. At startup you pick the real provider, such as Mailtrap, Termii, Paystack or Cloudflare R2, or the Log version for development. Swapping a provider then changes one line, and your handlers stay the same. Errors say whether to try again, and files can be private or public.",
         use_when: "You send mail or SMS, take payments, or store files, and want to change the provider later.",
         features: &[
             ("mailtrap", "MailtrapProvider, an EmailProvider"),

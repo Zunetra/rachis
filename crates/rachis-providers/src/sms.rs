@@ -1,6 +1,6 @@
 //! SMS transport.
 
-use crate::SendReceipt;
+use crate::{ProviderError, SendReceipt};
 
 // === NotificationProvider
 
@@ -12,9 +12,7 @@ pub trait NotificationProvider: Send + Sync {
 }
 
 /// The SMS could not be sent.
-#[derive(Debug, thiserror::Error)]
-#[error("notification provider failed: {0}")]
-pub struct NotificationError(pub String);
+pub type NotificationError = ProviderError;
 
 // === LogNotificationProvider
 
@@ -38,6 +36,7 @@ pub use termii::TermiiProvider;
 #[cfg(feature = "termii")]
 mod termii {
     use super::{NotificationError, NotificationProvider, SendReceipt};
+    use crate::http::{provider_client, refused_response, request_failed};
 
     const SEND_ENDPOINT: &str = "https://api.ng.termii.com/api/sms/send";
 
@@ -59,7 +58,7 @@ mod termii {
     impl TermiiProvider {
         /// `channel` is usually `dnd`: `generic` silently skips numbers on Nigeria's DND list.
         pub fn new(api_key: String, sender_id: String, channel: String) -> Self {
-            return TermiiProvider { api_key, sender_id, channel, client: reqwest::Client::new() };
+            return TermiiProvider { api_key, sender_id, channel, client: provider_client() };
         }
     }
 
@@ -79,20 +78,18 @@ mod termii {
                 }))
                 .send()
                 .await
-                .map_err(|err| NotificationError(format!("Request to Termii failed: {}", err)))?;
+                .map_err(|err| request_failed("Termii", err))?;
 
-            let status = response.status();
-            if !status.is_success() {
-                let detail = response.text().await.unwrap_or_else(|_| "<no body>".to_string());
-                return Err(NotificationError(format!("Termii returned HTTP {}: {}", status, detail)));
+            if !response.status().is_success() {
+                return Err(refused_response("Termii", response).await);
             }
 
             let parsed: TermiiResponse = response
                 .json()
                 .await
-                .map_err(|err| NotificationError(format!("Could not decode Termii's response: {}", err)))?;
+                .map_err(|err| NotificationError::Unknown(format!("could not decode Termii's response: {}", err)))?;
             if parsed.message_id.is_none() {
-                return Err(NotificationError(
+                return Err(NotificationError::Rejected(
                     parsed.message.unwrap_or_else(|| "Termii did not return a message_id".to_string()),
                 ));
             }

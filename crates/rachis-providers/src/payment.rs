@@ -1,5 +1,7 @@
 //! Payment transport.
 
+use crate::ProviderError;
+
 // === PaymentProvider
 
 /// Starts checkouts and verifies the provider's webhooks.
@@ -30,9 +32,7 @@ pub struct PaymentInit {
 }
 
 /// The payment provider failed.
-#[derive(Debug, thiserror::Error)]
-#[error("payment provider failed: {0}")]
-pub struct PaymentError(pub String);
+pub type PaymentError = ProviderError;
 
 // === LogPaymentProvider
 
@@ -70,6 +70,7 @@ pub use paystack::PaystackProvider;
 #[cfg(feature = "paystack")]
 mod paystack {
     use super::{PaymentError, PaymentInit, PaymentProvider};
+    use crate::http::{provider_client, refused_response, request_failed};
 
     const INITIALIZE_ENDPOINT: &str = "https://api.paystack.co/transaction/initialize";
 
@@ -97,7 +98,7 @@ mod paystack {
     impl PaystackProvider {
         /// The secret key both calls the API and signs webhooks; there is no separate webhook secret.
         pub fn new(secret_key: String) -> Self {
-            return PaystackProvider { secret_key, client: reqwest::Client::new() };
+            return PaystackProvider { secret_key, client: provider_client() };
         }
     }
 
@@ -122,18 +123,21 @@ mod paystack {
                 }))
                 .send()
                 .await
-                .map_err(|err| PaymentError(format!("request failed: {}", err)))?;
+                .map_err(|err| request_failed("Paystack", err))?;
 
             if !response.status().is_success() {
-                return Err(PaymentError(format!("paystack returned HTTP {}", response.status())));
+                return Err(refused_response("Paystack", response).await);
             }
 
-            let parsed: InitializeResponse =
-                response.json().await.map_err(|err| PaymentError(format!("could not decode response: {}", err)))?;
+            let parsed: InitializeResponse = response
+                .json()
+                .await
+                .map_err(|err| PaymentError::Unknown(format!("could not decode Paystack's response: {}", err)))?;
             if !parsed.status {
-                return Err(PaymentError(parsed.message));
+                return Err(PaymentError::Rejected(parsed.message));
             }
-            let data = parsed.data.ok_or_else(|| PaymentError("paystack response had no data".to_string()))?;
+            let data =
+                parsed.data.ok_or_else(|| PaymentError::Unknown("Paystack's response had no data".to_string()))?;
 
             return Ok(PaymentInit {
                 authorization_url: data.authorization_url,

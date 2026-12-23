@@ -13,15 +13,19 @@
 #![cfg_attr(all(feature = "local", feature = "mailtrap", feature = "paystack", feature = "r2", feature = "termii"), doc = include_str!("../README.md"))]
 
 pub mod email;
+mod error;
+#[cfg(any(feature = "mailtrap", feature = "paystack", feature = "termii"))]
+mod http;
 pub mod payment;
 mod receipt;
 pub mod sms;
 pub mod storage;
 
 pub use email::{EmailError, EmailProvider, LogEmailProvider};
+pub use error::ProviderError;
 pub use payment::{LogPaymentProvider, PaymentError, PaymentInit, PaymentProvider};
 pub use receipt::SendReceipt;
 pub use sms::{LogNotificationProvider, NotificationError, NotificationProvider};
-pub use storage::{ContentDisposition, LogStorageProvider, StorageError, StorageProvider};
+pub use storage::{ContentDisposition, LogStorageProvider, PUBLIC_CACHE_CONTROL, StorageError, StorageProvider};
 #[cfg(feature = "local")]
 pub use storage::{LinkError, LinkQuery, LocalStorageProvider};

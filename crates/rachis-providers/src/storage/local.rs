@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rachis_crypto::{hmac_sha256_hex, verify_hmac_sha256};
 use uuid::Uuid;
 
-use super::{ContentDisposition, StorageError, StorageProvider, percent_encode, validate_key};
+use super::{ContentDisposition, StorageError, StorageProvider, join_public_url, percent_encode, validate_key};
 
 const LINK_TTL: Duration = Duration::from_secs(300);
 const MIN_LINK_SECRET_BYTES: usize = 32;
@@ -25,6 +25,13 @@ pub struct LocalStorageProvider {
     root: PathBuf,
     link_base_url: String,
     link_secret: String,
+    public: Option<PublicFolder>,
+}
+
+#[derive(Clone)]
+struct PublicFolder {
+    root: PathBuf,
+    base_url: String,
 }
 
 impl LocalStorageProvider {
@@ -47,7 +54,36 @@ impl LocalStorageProvider {
         fs::create_dir_all(root.as_ref()).map_err(provider_error)?;
         let root = root.as_ref().canonicalize().map_err(provider_error)?;
         let link_base_url = link_base_url.into().trim_end_matches('/').to_string();
-        return Ok(LocalStorageProvider { root, link_base_url, link_secret });
+        return Ok(LocalStorageProvider { root, link_base_url, link_secret, public: None });
+    }
+
+    /// Turns on public files, kept in their own folder and served from `base_url`.
+    ///
+    /// The app serves `root` at `base_url` itself, with [`get_public`](LocalStorageProvider::get_public) or a static
+    /// file route, and should send [`PUBLIC_CACHE_CONTROL`](super::PUBLIC_CACHE_CONTROL).
+    /// Neither folder may be inside the other, or private files could be served by mistake.
+    pub fn with_public_folder(
+        mut self,
+        root: impl AsRef<Path>,
+        base_url: impl Into<String>,
+    ) -> Result<Self, StorageError> {
+        fs::create_dir_all(root.as_ref()).map_err(provider_error)?;
+        let root = root.as_ref().canonicalize().map_err(provider_error)?;
+        if root.starts_with(&self.root) || self.root.starts_with(&root) {
+            return Err(StorageError::Provider("public files need a folder of their own".to_string()));
+        }
+        self.public = Some(PublicFolder { root, base_url: base_url.into() });
+        return Ok(self);
+    }
+
+    /// Reads a public file back, for the route that serves them.
+    pub async fn get_public(&self, key: &str) -> Result<Vec<u8>, StorageError> {
+        validate_key(key)?;
+        return read_file(self.public_folder()?.root.join(key), key).await;
+    }
+
+    fn public_folder(&self) -> Result<&PublicFolder, StorageError> {
+        return self.public.as_ref().ok_or(StorageError::PublicFilesOff);
     }
 
     /// Checks a link made by `presigned_url` and returns how the file should be shown.
@@ -99,24 +135,11 @@ impl StorageProvider for LocalStorageProvider {
     }
 
     async fn get(&self, key: &str) -> Result<Vec<u8>, StorageError> {
-        let target = self.path_for(key)?;
-        let key = key.to_string();
-        return run_blocking(move || {
-            fs::read(target).map_err(|err| match err.kind() {
-                io::ErrorKind::NotFound => StorageError::NotFound(key),
-                _ => provider_error(err),
-            })
-        })
-        .await;
+        return read_file(self.path_for(key)?, key).await;
     }
 
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
-        let target = self.path_for(key)?;
-        return run_blocking(move || match fs::remove_file(target) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(provider_error(err)),
-            _ => Ok(()),
-        })
-        .await;
+        return remove_file(self.path_for(key)?).await;
     }
 
     async fn presigned_url(
@@ -136,6 +159,22 @@ impl StorageProvider for LocalStorageProvider {
             percent_encode(&query.filename, false),
             query.signature
         ));
+    }
+
+    async fn put_public(&self, key: &str, bytes: Vec<u8>, _content_type: &str) -> Result<(), StorageError> {
+        validate_key(key)?;
+        let root = self.public_folder()?.root.clone();
+        let target = root.join(key);
+        return run_blocking(move || write_file(&root, &target, &bytes).map_err(provider_error)).await;
+    }
+
+    async fn delete_public(&self, key: &str) -> Result<(), StorageError> {
+        validate_key(key)?;
+        return remove_file(self.public_folder()?.root.join(key)).await;
+    }
+
+    fn public_url(&self, key: &str) -> Result<String, StorageError> {
+        return join_public_url(&self.public_folder()?.base_url, key);
     }
 }
 
@@ -184,6 +223,25 @@ where
     return tokio::task::spawn_blocking(work)
         .await
         .map_err(|err| StorageError::Provider(format!("storage task failed: {}", err)))?;
+}
+
+async fn read_file(target: PathBuf, key: &str) -> Result<Vec<u8>, StorageError> {
+    let key = key.to_string();
+    return run_blocking(move || {
+        fs::read(target).map_err(|err| match err.kind() {
+            io::ErrorKind::NotFound => StorageError::NotFound(key),
+            _ => provider_error(err),
+        })
+    })
+    .await;
+}
+
+async fn remove_file(target: PathBuf) -> Result<(), StorageError> {
+    return run_blocking(move || match fs::remove_file(target) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(provider_error(err)),
+        _ => Ok(()),
+    })
+    .await;
 }
 
 // Written beside the target, synced, then renamed, so a power cut never leaves half a file under a real key.

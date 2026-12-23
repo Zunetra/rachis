@@ -9,6 +9,39 @@ Every crate in the workspace shares one version number.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Release notes: [docs/releases/release-notes-v0.5.0.md](docs/releases/release-notes-v0.5.0.md)
+
+### Breaking
+
+- `rachis-providers`: `EmailError`, `NotificationError` and `PaymentError` are
+  now names for one enum, `ProviderError`, with `Rejected`, `Temporary`,
+  `Credentials` and `Unknown`. `EmailError(text)` no longer compiles.
+- `rachis-providers`: `StorageError` is `#[non_exhaustive]` and gains
+  `PublicFilesOff`, so a `match` on it needs a `_` arm.
+- `rachis-ratelimit`: `RateLimiter::hit` returns a `Hit` with the count and the
+  time left, not only the count.
+
+### Added
+
+- `rachis-pg`: `Worker::schedule` with `Schedule::every`, `daily` and `weekly`,
+  for jobs that repeat. Needs the new table in `SCHEDULES_SQL`.
+- `rachis-pg`: `Worker::on_dead` and `DeadJobHandler`, called in the
+  transaction that marks a job `dead`.
+- `rachis-pg`: `JobError::retry_after`, for a provider that says how long to wait.
+- `rachis-providers`: `put_public`, `delete_public` and `public_url` on
+  `StorageProvider`, `R2Provider::with_public_bucket`,
+  `LocalStorageProvider::with_public_folder` and `get_public`, and
+  `PUBLIC_CACHE_CONTROL`.
+
+### Fixed
+
+- `rachis-providers`: Mailtrap, Termii and Paystack calls had no timeout. They
+  now give up after 30 seconds, or after 5 when the provider cannot be reached.
+- `rachis-ratelimit`: `Retry-After` was always the full window. It is now the
+  time left in it.
+
 ## [0.4.0] - 2026-12-22
 
 Release notes: [docs/releases/release-notes-v0.4.0.md](docs/releases/release-notes-v0.4.0.md)
@@ -176,7 +209,8 @@ rachis = { version = "0.1", features = ["full"] }
 
 Minimum supported Rust version: 1.88.
 
-[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Zunetra/rachis/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Zunetra/rachis/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Zunetra/rachis/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Zunetra/rachis/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Zunetra/rachis/compare/v0.1.0...v0.2.0

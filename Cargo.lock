@@ -2841,7 +2841,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rachis"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "actix-web",
  "async-trait",
@@ -2861,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-api"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "actix-web",
  "argon2",
@@ -2878,7 +2878,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-crypto"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "argon2",
  "hmac",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-http"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "actix-web",
  "axum",
@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-pg"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "actix-web",
  "async-trait",
@@ -2934,7 +2934,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-providers"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "aws-sdk-s3",
@@ -2952,7 +2952,7 @@ dependencies = [
 
 [[package]]
 name = "rachis-ratelimit"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "rachis-api",

@@ -45,7 +45,7 @@ It started inside Zunetra, where that drift was real: two backends answered erro
 
 rachis is not a framework. You keep axum or actix-web, your own state, your own database schema and your own rules about who may do what.
 
-**Status: 0.4.0.** The API can still change between minor versions while rachis is on 0.x. [CHANGELOG.md](CHANGELOG.md) lists every change, with breaking ones first.
+**Status: 0.5.0.** The API can still change between minor versions while rachis is on 0.x. [CHANGELOG.md](CHANGELOG.md) lists every change, with breaking ones first.
 
 ## 🔌 Framework support
 
@@ -71,7 +71,7 @@ Use the `rachis` crate and pick features, or depend on a single crate directly. 
 | [`rachis-crypto`](crates/rachis-crypto/README.md) | Password hashing, tokens, JWTs, webhook signatures, authenticator codes, encryption |
 | [`rachis-ratelimit`](crates/rachis-ratelimit/README.md) | Rate limits in memory or Redis |
 | [`rachis-providers`](crates/rachis-providers/README.md) | Email, SMS, payments and file storage |
-| [`rachis-pg`](crates/rachis-pg/README.md) | Background jobs and idempotency keys on Postgres |
+| [`rachis-pg`](crates/rachis-pg/README.md) | Background jobs, schedules and idempotency keys on Postgres |
 
 ## ✨ Features by concern
 
@@ -98,12 +98,15 @@ Use the `rachis` crate and pick features, or depend on a single crate directly. 
 
 **Background work and retries**
 - Jobs saved in the same transaction as the change that needs them, then retried with growing waits.
+- Jobs that repeat daily, weekly or at an interval, once however many servers there are.
+- A hook that tells your app when a job is given up.
 - Idempotency keys, so a request sent twice applies once.
 - Signed webhooks, sent and received, with old ones refused.
 
 **Outside services**
 - Email through Mailtrap, SMS through Termii, checkouts through Paystack.
-- Files in Cloudflare R2 or on local disk, with links that expire.
+- Files in Cloudflare R2 or on local disk, with links that expire, or lasting ones for public files.
+- Errors that say whether to try again, and calls that never hang.
 - A `Log*` version of each, so every flow runs on your machine with no accounts.
 
 ## 🗂️ Project structure
@@ -137,7 +140,7 @@ rachis/
     rachis-providers/src/       email, sms, payment, storage
     rachis-pg/
       sql/                      tables to copy into your own migrations
-      src/                      jobs, worker, idempotency
+      src/                      jobs, schedule, worker, idempotency
   docs/
     PLAN.md                     designs, and what is waiting for a product to need it
     ADOPTION.md                 how each Zunetra backend moves onto rachis
@@ -198,7 +201,7 @@ curl -X POST localhost:3000/files --data 'hello'
 ```toml
 [dependencies]
 actix-web = "4"
-rachis = { version = "0.4", features = ["actix", "server"] }
+rachis = { version = "0.5", features = ["actix", "server"] }
 ```
 
 ```rust,no_run
@@ -259,7 +262,7 @@ Four things to know about actix-web:
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-rachis = { version = "0.4", features = ["axum", "server"] }
+rachis = { version = "0.5", features = ["axum", "server"] }
 ```
 
 ```rust,no_run
@@ -384,6 +387,29 @@ async fn run_worker(pool: PgPool) {
 
 **A job can run more than once,** for example when a worker stops just before recording that it finished. Every handler must be safe to repeat.
 
+Jobs can also [repeat on a schedule](crates/rachis-pg/README.md#repeating-jobs), and [tell your app when they are given up](crates/rachis-pg/README.md#when-a-job-is-given-up).
+
+### Send an email from a job
+
+Features `pg` and `providers`. The error says whether to try again. [Guide](crates/rachis-providers/README.md#when-a-call-fails)
+
+```rust
+use rachis::pg::JobError;
+use rachis::providers::{EmailProvider, ProviderError};
+
+async fn send_receipt(email: &dyn EmailProvider, to: &str) -> Result<(), JobError> {
+    return match email.send(to, "Your receipt", "Thank you for your order.").await {
+        Ok(_) => Ok(()),
+        Err(ProviderError::Temporary { detail, retry_after }) => {
+            Err(JobError::retry_after(detail, retry_after.unwrap_or_default()))
+        }
+        // It may have been sent. A second email is fine, but never repeat a payment this way.
+        Err(ProviderError::Unknown(detail)) => Err(JobError::retry(detail)),
+        Err(err) => Err(JobError::fatal(err.to_string())),
+    };
+}
+```
+
 ### Apply a repeated request once
 
 Features `pg` and `sqlx`, and [`idempotency.sql`](crates/rachis-pg/sql/idempotency.sql). `IdempotencyKey` is a handler argument in both frameworks. [Guide](crates/rachis-pg/README.md#idempotency-keys)
@@ -481,6 +507,8 @@ async fn save_scan(files: &dyn StorageProvider, scan: Vec<u8>) -> Result<String,
 ```
 
 Local links point at a route in your own app, which must call `verify_link` before serving the file.
+
+Files anyone may see, such as product photos, can have [an address that lasts](crates/rachis-providers/README.md#public-files).
 
 ### Check an authenticator code
 
@@ -623,7 +651,7 @@ Roles, permissions, tenant rules, session tables and business schemas stay in ea
 
 ## 🛠️ Planned
 
-No new features are scheduled. [docs/PLAN.md](docs/PLAN.md) lists the ideas waiting for a product to need them, and [docs/ADOPTION.md](docs/ADOPTION.md) covers moving each Zunetra backend onto rachis.
+0.6 completes payments and adds WhatsApp and delivery reports. [docs/PLAN.md](docs/PLAN.md) has the designs and the ideas waiting for a product to need them, and [docs/ADOPTION.md](docs/ADOPTION.md) covers moving each Zunetra backend onto rachis.
 
 ## 🩺 Troubleshooting
 

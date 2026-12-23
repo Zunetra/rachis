@@ -15,7 +15,7 @@ Nothing is on by default. Password hashing and random tokens are always there.
 | `seal` | `SealKeys` |
 
 ```toml
-rachis-crypto = { version = "0.4", features = ["api", "jwt"] }
+rachis-crypto = { version = "0.5", features = ["api", "jwt"] }
 ```
 
 ## Passwords

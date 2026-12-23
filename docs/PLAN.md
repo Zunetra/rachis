@@ -165,19 +165,49 @@ Amanu and Ofin are moving to actix-web. Klassivox and Atlas stay on axum. Neithe
 - [ ] CI passes with both adapters on together and each on its own.
 - [ ] Amanu runs on it.
 
+## 0.5: repeating jobs, public files and clearer failures
+
+Atlas needs these for its first shop. The keys are from its roadmap.
+
+- [x] `ProviderError` says what to do next: `Rejected`, `Temporary`, `Credentials` or `Unknown` (`v1.rachis.errors`).
+  - `Unknown` is separate because a timed-out refund may have worked, and repeating it would pay twice.
+  - rachis does not turn it into a `JobError` itself: repeating is fine for an email and wrong for a payment, so the app decides.
+- [x] Every provider call that goes through `reqwest` has a timeout.
+- [x] Jobs repeat daily, weekly or at an interval, once however many workers there are (`v1.rachis.schedule`).
+  - Postgres works out local times, so rachis needs no time zone library.
+  - A worker only runs a schedule that matches its own, so old and new versions can overlap during a deploy.
+- [x] `on_dead` runs in the transaction that marks a job `dead`, including when a worker crashed on the last attempt.
+- [x] Public files with a lasting address (`v1.rachis.public-files`). They live in their own bucket or folder, because R2 makes a whole bucket public and never one file.
+- [x] `Retry-After` is the time left in the window. Ofin's own limiter already does this.
+
+**Tests:** each HTTP status and a silent provider; two or more workers run a due schedule once; missed runs become one; a changed schedule moves; a failing `on_dead` leaves the job `dead`; public and private files never mix.
+
+### This part is done when
+
+- [ ] CI passes.
+- [ ] Atlas sends its email and evening summary on it.
+
+## 0.6: payments and messages
+
+Atlas needs these for v1.1, so they must not hold up its first shop.
+
+- [ ] Payments (`v1.rachis.payments`): verify, full and partial refunds, typed webhook events, allowed channels, and transfer accounts that expire. Klassivox's `payment_provider.rs` has working refunds to adapt.
+- [ ] Messages (`v1.rachis.messages`): WhatsApp templates and signed delivery reports through Termii.
+- [ ] Find out first: whether Termii forwards replies such as STOP, and how Paystack's permanent accounts per customer work.
+
 ## Not scheduled
 
 | Idea | Waiting for |
 | --- | --- |
 | Streaming uploads and downloads | Files too large to hold in memory |
-| Paystack subaccounts, refunds and transfers | A second product that needs them; only Klassivox does today |
+| Paystack subaccounts and transfers to banks | A second product that needs them; only Klassivox does today |
 | Push notifications | A second product that needs them |
 
 ## What is next
 
 | Step | Work |
 | --- | --- |
-| 1 | Release 0.2, including the first publish of `rachis-pg` |
-| 2 | Build 0.3, the actix-web adapter |
-| 3 | Move Amanu to actix-web and rachis, following [ADOPTION.md](ADOPTION.md) |
-| 4 | Move Ofin, then add its step-up authentication |
+| 1 | Release 0.5 |
+| 2 | Move Atlas's email worker onto `rachis-pg`, following [ADOPTION.md](ADOPTION.md) |
+| 3 | Move the rest of Ofin's modules, and add its step-up authentication |
+| 4 | Build 0.6 |

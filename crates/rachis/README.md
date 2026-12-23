@@ -31,7 +31,7 @@ It gives every service the same responses, errors, limits and security headers, 
 ```toml
 [dependencies]
 actix-web = "4"
-rachis = { version = "0.4", features = ["actix", "server"] }
+rachis = { version = "0.5", features = ["actix", "server"] }
 ```
 
 ```rust,no_run
@@ -85,7 +85,7 @@ async fn main() -> std::io::Result<()> {
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-rachis = { version = "0.4", features = ["axum", "server"] }
+rachis = { version = "0.5", features = ["axum", "server"] }
 ```
 
 ```rust,no_run

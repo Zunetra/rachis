@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::time::Duration;
 
 use rachis_api::{ApiError, DbError};
@@ -125,17 +126,25 @@ impl Job {
 pub struct JobError {
     pub(crate) message: String,
     pub(crate) retry: bool,
+    pub(crate) wait: Duration,
 }
 
 impl JobError {
     /// Worth another attempt, such as a provider that is down.
     pub fn retry(message: impl Into<String>) -> Self {
-        return JobError { message: message.into(), retry: true };
+        return JobError { message: message.into(), retry: true, wait: Duration::ZERO };
+    }
+
+    /// Worth another attempt, but not before `wait`, such as when a provider says how long to stay away.
+    ///
+    /// The usual wait still applies when it is longer.
+    pub fn retry_after(message: impl Into<String>, wait: Duration) -> Self {
+        return JobError { message: message.into(), retry: true, wait };
     }
 
     /// Never going to work, so the job is given up at once.
     pub fn fatal(message: impl Into<String>) -> Self {
-        return JobError { message: message.into(), retry: false };
+        return JobError { message: message.into(), retry: false, wait: Duration::ZERO };
     }
 }
 
@@ -147,4 +156,20 @@ impl JobError {
 pub trait JobHandler: Send + Sync {
     /// Does the work. A panic counts as [`JobError::retry`].
     async fn run(&self, job: &Job) -> Result<(), JobError>;
+}
+
+/// Told when a job is given up, so the app can raise its own alert. Set it with [`Worker::on_dead`](crate::Worker::on_dead).
+#[async_trait::async_trait]
+pub trait DeadJobHandler: Send + Sync {
+    /// Runs in the transaction that marks the job `dead`, so what it saves through `conn` is saved with that mark.
+    ///
+    /// Only write to the database here. To call a provider, enqueue another job.
+    /// An error undoes what this saved and is logged, and the job is still marked `dead`.
+    /// After a panic or a lost connection the job is not marked yet, so this runs again.
+    async fn job_died(
+        &self,
+        conn: &mut PgConnection,
+        job: &Job,
+        last_error: &str,
+    ) -> Result<(), Box<dyn Error + Send + Sync>>;
 }

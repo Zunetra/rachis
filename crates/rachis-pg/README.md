@@ -1,6 +1,6 @@
 # rachis-pg
 
-Background jobs and idempotency keys on Postgres, for Rust web backends that use sqlx. No extra server to run.
+Background jobs, repeating jobs and idempotency keys on Postgres, for Rust web backends that use sqlx. No extra server to run.
 
 ## Feature flags
 
@@ -12,14 +12,14 @@ Nothing is on by default. Jobs work without a framework.
 | `axum` | `IdempotencyKey` as an axum extractor |
 
 ```toml
-rachis-pg = { version = "0.4", features = ["actix"] }
+rachis-pg = { version = "0.5", features = ["actix"] }
 ```
 
 You also need `sqlx` 0.8 with one of its `tls-*` features if your database uses TLS, and `async-trait` to write job handlers.
 
 ## Setup
 
-Copy [`jobs.sql`](https://github.com/Zunetra/rachis/blob/main/crates/rachis-pg/sql/jobs.sql) and [`idempotency.sql`](https://github.com/Zunetra/rachis/blob/main/crates/rachis-pg/sql/idempotency.sql) into your own migrations. They are also in the crate as `JOBS_SQL` and `IDEMPOTENCY_SQL`.
+Copy [`jobs.sql`](https://github.com/Zunetra/rachis/blob/main/crates/rachis-pg/sql/jobs.sql), [`schedules.sql`](https://github.com/Zunetra/rachis/blob/main/crates/rachis-pg/sql/schedules.sql) and [`idempotency.sql`](https://github.com/Zunetra/rachis/blob/main/crates/rachis-pg/sql/idempotency.sql) into your own migrations. They are also in the crate as `JOBS_SQL`, `SCHEDULES_SQL` and `IDEMPOTENCY_SQL`. Leave out `schedules.sql` if nothing repeats.
 
 You own the tables, so add the schema or row level security you use. They are found through the connection's `search_path`, and the worker's role must be able to see every row.
 
@@ -57,7 +57,7 @@ impl JobHandler for ReadScan {
             return Err(JobError::fatal("no such scan")); // give up at once
         }
         println!("reading scan {}, attempt {}", payload.scan_id, job.attempt);
-        return Ok(()); // or JobError::retry("...") to try again later
+        return Ok(()); // or JobError::retry("...") to try again later, or retry_after to wait at least a given time
     }
 }
 
@@ -101,7 +101,72 @@ async fn run_worker(pool: PgPool, shutdown: impl Future<Output = ()>) {
 - On shutdown a worker stops claiming and finishes what it holds. Wait for its task before your process exits.
 - A kind with no handler is left for other workers.
 - Error messages are stored, so keep secrets out of them.
-- `run_once` runs one batch, for tests or scheduled runs.
+- `run_once` saves the scheduled jobs that are due and runs one batch, for tests or a cron task.
+
+### Repeating jobs
+
+Give the worker a schedule, and it saves a job of that kind each time it is due. The job then runs, retries and dies like any other.
+
+```rust,no_run
+use rachis_pg::{InvalidTime, Job, JobError, JobHandler, Schedule, ScheduledRun, Weekday, Worker, WorkerConfig};
+use sqlx::PgPool;
+
+struct SendSummary;
+
+#[async_trait::async_trait]
+impl JobHandler for SendSummary {
+    async fn run(&self, job: &Job) -> Result<(), JobError> {
+        let run = job.parse::<ScheduledRun>()?;
+        println!("summary for the run due at {}", run.scheduled_for); // Unix seconds
+        return Ok(());
+    }
+}
+
+fn summary_worker(pool: PgPool) -> Result<Worker, InvalidTime> {
+    return Ok(Worker::new(pool, WorkerConfig::default())
+        .handle("evening_summary", SendSummary)
+        .handle("weekly_summary", SendSummary)
+        .schedule("evening_summary", Schedule::daily(20, 0, "Africa/Lagos")?)
+        .schedule("weekly_summary", Schedule::weekly(Weekday::Monday, 8, 0, "Africa/Lagos")?));
+}
+```
+
+`Schedule::every(duration)` repeats at a fixed interval instead.
+
+- **Give every worker the same schedules.** Each run is still saved once.
+- **Missed runs become one.** After a day with no worker, an hourly job runs once, then keeps its rhythm.
+- **One schedule per kind.** Changing it takes effect when a worker starts with the new one.
+- **An unknown time zone never runs.** It is logged as an error, and other schedules carry on.
+
+### When a job is given up
+
+`on_dead` tells your app, so nobody has to go looking for `dead` rows:
+
+```rust
+use rachis_pg::{DeadJobHandler, Job};
+use sqlx::PgConnection;
+
+struct RaiseIssue;
+
+#[async_trait::async_trait]
+impl DeadJobHandler for RaiseIssue {
+    async fn job_died(
+        &self,
+        conn: &mut PgConnection,
+        job: &Job,
+        last_error: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        sqlx::query("INSERT INTO issues (job_kind, details) VALUES ($1, $2)")
+            .bind(&job.kind)
+            .bind(last_error)
+            .execute(conn)
+            .await?;
+        return Ok(());
+    }
+}
+```
+
+Add it with `Worker::new(..).on_dead(RaiseIssue)`. What it saves is committed together with the `dead` mark, even when the worker crashed on the last attempt. Only write to the database in it. To send an alert, `enqueue` another job.
 
 ## Idempotency keys
 

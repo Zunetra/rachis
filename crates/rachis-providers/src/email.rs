@@ -1,6 +1,6 @@
 //! Email transport.
 
-use crate::SendReceipt;
+use crate::{ProviderError, SendReceipt};
 
 // === EmailProvider
 
@@ -12,9 +12,7 @@ pub trait EmailProvider: Send + Sync {
 }
 
 /// The email could not be sent.
-#[derive(Debug, thiserror::Error)]
-#[error("email send failed: {0}")]
-pub struct EmailError(pub String);
+pub type EmailError = ProviderError;
 
 // === LogEmailProvider
 
@@ -40,6 +38,7 @@ mod mailtrap {
     use uuid::Uuid;
 
     use super::{EmailError, EmailProvider, SendReceipt};
+    use crate::http::{provider_client, refused_response, request_failed};
 
     const SANDBOX_ENDPOINT: &str = "https://sandbox.api.mailtrap.io/api/send";
     const LIVE_ENDPOINT: &str = "https://send.api.mailtrap.io/api/send";
@@ -68,7 +67,7 @@ mod mailtrap {
                 None => LIVE_ENDPOINT.to_string(),
             };
             return MailtrapProvider {
-                client: reqwest::Client::new(),
+                client: provider_client(),
                 endpoint,
                 token,
                 from_email,
@@ -117,13 +116,11 @@ mod mailtrap {
                 .json(&payload)
                 .send()
                 .await
-                .map_err(|err| EmailError(format!("Request to Mailtrap failed: {}", err)))?;
+                .map_err(|err| request_failed("Mailtrap", err))?;
 
             // Mailtrap's rejection bodies say exactly what is wrong, so they are kept whole.
-            let status = response.status();
-            if !status.is_success() {
-                let detail = response.text().await.unwrap_or_else(|_| "<no body>".to_string());
-                return Err(EmailError(format!("Mailtrap returned HTTP {}: {}", status, detail)));
+            if !response.status().is_success() {
+                return Err(refused_response("Mailtrap", response).await);
             }
 
             // Mailtrap has already accepted the message, so an unreadable answer only loses tracking.

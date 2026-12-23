@@ -15,8 +15,17 @@ use std::time::{Duration, Instant};
 /// A backend that counts hits per key within a window.
 #[async_trait::async_trait]
 pub trait RateLimiter: Send + Sync {
-    /// Records one hit and returns how many the key has in the current window.
-    async fn hit(&self, key: &str, window: Duration) -> Result<u64, RateLimitError>;
+    /// Records one hit and returns the key's count in the current window, and when that window ends.
+    async fn hit(&self, key: &str, window: Duration) -> Result<Hit, RateLimitError>;
+}
+
+/// Where a key stands after a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    /// Hits in the current window, including this one.
+    pub count: u64,
+    /// Time left until the window ends and the count starts again.
+    pub resets_in: Duration,
 }
 
 /// The backend could not be reached or answered badly.
@@ -46,7 +55,7 @@ impl Limit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("rate limited, retry after {retry_after_secs}s")]
 pub struct RateLimited {
-    /// Seconds until the window that was exceeded is guaranteed to have reset.
+    /// Seconds until the window that was exceeded ends, rounded up.
     pub retry_after_secs: u64,
 }
 
@@ -65,14 +74,19 @@ impl From<RateLimited> for rachis_api::ApiError {
 pub async fn enforce(limiter: &dyn RateLimiter, limits: &[Limit]) -> Result<(), RateLimited> {
     for limit in limits {
         match limiter.hit(&limit.key, limit.window).await {
-            Ok(count) if count > limit.max => {
-                return Err(RateLimited { retry_after_secs: limit.window.as_secs().max(1) });
+            Ok(hit) if hit.count > limit.max => {
+                return Err(RateLimited { retry_after_secs: whole_seconds(hit.resets_in) });
             }
             Ok(_) => {}
             Err(err) => tracing::error!(error = %err, key = %limit.key, "Rate limiter unavailable, allowing request"),
         }
     }
     return Ok(());
+}
+
+// Rounded up, because a client that comes back a moment early is refused again.
+fn whole_seconds(wait: Duration) -> u64 {
+    return (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1);
 }
 
 // === MemoryRateLimiter
@@ -88,7 +102,7 @@ pub struct MemoryRateLimiter {
 
 #[async_trait::async_trait]
 impl RateLimiter for MemoryRateLimiter {
-    async fn hit(&self, key: &str, window: Duration) -> Result<u64, RateLimitError> {
+    async fn hit(&self, key: &str, window: Duration) -> Result<Hit, RateLimitError> {
         let now = Instant::now();
         let mut windows = self.windows.lock().map_err(|_| RateLimitError("lock poisoned".to_string()))?;
 
@@ -101,7 +115,7 @@ impl RateLimiter for MemoryRateLimiter {
             *entry = (0, now, window);
         }
         entry.0 += 1;
-        return Ok(entry.0);
+        return Ok(Hit { count: entry.0, resets_in: entry.2.saturating_sub(now.duration_since(entry.1)) });
     }
 }
 
@@ -116,7 +130,7 @@ mod redis_backend {
 
     use redis::aio::ConnectionManager;
 
-    use super::{RateLimitError, RateLimiter};
+    use super::{Hit, RateLimitError, RateLimiter};
 
     /// Shared counter in Redis, so every instance sees the same count. Keys are prefixed `rl:`.
     #[derive(Clone)]
@@ -135,12 +149,12 @@ mod redis_backend {
 
     #[async_trait::async_trait]
     impl RateLimiter for RedisRateLimiter {
-        async fn hit(&self, key: &str, window: Duration) -> Result<u64, RateLimitError> {
+        async fn hit(&self, key: &str, window: Duration) -> Result<Hit, RateLimitError> {
             let mut conn = self.conn.clone();
             let key = format!("rl:{}", key);
 
             // SET NX EX starts the window only on the first hit, so INCR never extends it.
-            let (_, count): (Option<String>, u64) = redis::pipe()
+            let (_, count, millis_left): (Option<String>, u64, i64) = redis::pipe()
                 .atomic()
                 .cmd("SET")
                 .arg(&key)
@@ -150,10 +164,13 @@ mod redis_backend {
                 .arg(window.as_secs().max(1))
                 .cmd("INCR")
                 .arg(&key)
+                .cmd("PTTL")
+                .arg(&key)
                 .query_async(&mut conn)
                 .await
                 .map_err(|err| RateLimitError(err.to_string()))?;
-            return Ok(count);
+            let resets_in = u64::try_from(millis_left).map(Duration::from_millis).unwrap_or(window);
+            return Ok(Hit { count, resets_in });
         }
     }
 }

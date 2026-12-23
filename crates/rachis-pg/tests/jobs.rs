@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::fresh_database;
-use rachis_pg::{JOBS_SQL, Job, JobError, JobHandler, JobOptions, Worker, WorkerConfig, enqueue, purge_done_jobs};
-use sqlx::PgPool;
+use rachis_pg::{
+    DeadJobHandler, JOBS_SQL, Job, JobError, JobHandler, JobOptions, Worker, WorkerConfig, enqueue, purge_done_jobs,
+};
+use sqlx::{PgConnection, PgPool};
 use tokio::sync::{Notify, oneshot};
 use uuid::Uuid;
 
@@ -93,6 +95,38 @@ fn slow(takes: Duration) -> (Slow, Arc<Notify>, Arc<AtomicUsize>) {
     let started = Arc::new(Notify::new());
     let finished = Arc::new(AtomicUsize::new(0));
     return (Slow { started: started.clone(), finished: finished.clone(), takes }, started, finished);
+}
+
+// === Dead job handlers
+
+const ISSUES_SQL: &str = "CREATE TABLE issues (job_id UUID NOT NULL, last_error TEXT NOT NULL)";
+
+struct RaiseIssue {
+    then_fail: bool,
+}
+
+#[async_trait::async_trait]
+impl DeadJobHandler for RaiseIssue {
+    async fn job_died(
+        &self,
+        conn: &mut PgConnection,
+        job: &Job,
+        last_error: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        sqlx::query("INSERT INTO issues (job_id, last_error) VALUES ($1, $2)")
+            .bind(job.id)
+            .bind(last_error)
+            .execute(&mut *conn)
+            .await?;
+        if self.then_fail {
+            sqlx::query("INSERT INTO no_such_table VALUES (1)").execute(&mut *conn).await?;
+        }
+        return Ok(());
+    }
+}
+
+async fn issues(pool: &PgPool) -> Vec<(Uuid, String)> {
+    return sqlx::query_as("SELECT job_id, last_error FROM issues").fetch_all(pool).await.unwrap();
 }
 
 // === Enqueueing
@@ -243,6 +277,71 @@ async fn a_fatal_error_gives_up_at_once_and_a_panic_retries() {
     let panicked = add(&pool, 2, JobOptions::default()).await.unwrap();
     Worker::new(pool.clone(), config()).handle(KIND, Panic).run_once().await.unwrap();
     assert_eq!(state(&pool, panicked).await, ("queued".to_string(), 1, Some("the handler panicked".to_string())));
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_DATABASE_URL"]
+async fn a_requested_wait_is_kept_when_it_is_longer() {
+    let pool = fresh_database(JOBS_SQL).await;
+    let id = add(&pool, 1, JobOptions::default()).await.unwrap();
+    let busy = JobError::retry_after("busy", Duration::from_secs(600));
+    Worker::new(pool.clone(), config()).handle(KIND, Fail(busy)).run_once().await.unwrap();
+
+    let waits: bool = sqlx::query_scalar(
+        "SELECT run_at BETWEEN now() + interval '9 minutes' AND now() + interval '10 minutes' FROM rachis_jobs WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(waits);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_DATABASE_URL"]
+async fn only_a_dead_job_is_reported_and_only_once() {
+    let pool = fresh_database(&format!("{}\n{}", JOBS_SQL, ISSUES_SQL)).await;
+    let id = add(&pool, 1, JobOptions { max_attempts: 2, ..JobOptions::default() }).await.unwrap();
+    let worker = Worker::new(pool.clone(), config())
+        .handle(KIND, Fail(JobError::retry("provider down")))
+        .on_dead(RaiseIssue { then_fail: false });
+
+    worker.run_once().await.unwrap();
+    assert!(issues(&pool).await.is_empty());
+    worker.run_once().await.unwrap();
+    worker.run_once().await.unwrap();
+    assert_eq!(issues(&pool).await, [(id, "provider down".to_string())]);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_DATABASE_URL"]
+async fn a_job_whose_worker_died_on_its_last_attempt_is_reported() {
+    let pool = fresh_database(&format!("{}\n{}", JOBS_SQL, ISSUES_SQL)).await;
+    let id = add(&pool, 1, JobOptions { max_attempts: 1, ..JobOptions::default() }).await.unwrap();
+    sqlx::query("UPDATE rachis_jobs SET status = 'running', attempts = 1, claimed_until = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let worker = Worker::new(pool.clone(), config())
+        .handle(KIND, Record(Arc::default()))
+        .on_dead(RaiseIssue { then_fail: false });
+    assert_eq!(worker.run_once().await.unwrap(), 0);
+    assert_eq!(state(&pool, id).await.0, "dead");
+    assert_eq!(issues(&pool).await.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_DATABASE_URL"]
+async fn a_failing_dead_job_handler_saves_nothing_and_the_job_stays_dead() {
+    let pool = fresh_database(&format!("{}\n{}", JOBS_SQL, ISSUES_SQL)).await;
+    let id = add(&pool, 1, JobOptions::default()).await.unwrap();
+    let worker = Worker::new(pool.clone(), config())
+        .handle(KIND, Fail(JobError::fatal("bad scan")))
+        .on_dead(RaiseIssue { then_fail: true });
+    worker.run_once().await.unwrap();
+    assert_eq!(state(&pool, id).await, ("dead".to_string(), 1, Some("bad scan".to_string())));
+    assert!(issues(&pool).await.is_empty());
 }
 
 // === Shutdown
